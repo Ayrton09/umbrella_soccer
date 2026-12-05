@@ -1679,17 +1679,17 @@
         "jp"    "PK: すでにPKまたはPK戦が進行中。"
     }
 
-    "Penalty_Not_Now"
+    "Penalty_Match_Live"
     {
-        "en"    "Penalty: not now. Give it while the ball is in play, not after a goal, in a break or around a restart."
-        "es"    "Penal: ahora no. Se cobra con la pelota en juego, no despues de un gol, en el descanso ni durante un reinicio."
-        "pt"    "Penalti: agora nao. Marque com a bola em jogo, nao depois de um gol, no intervalo ou durante um reinicio."
-        "fr"    "Penalty : pas maintenant. Accorde-le quand le ballon est en jeu, pas apres un but, pendant la pause ou une reprise."
-        "de"    "Elfmeter: jetzt nicht. Nur bei laufendem Ball, nicht nach einem Tor, in der Pause oder bei einem Neustart."
-        "ru"    "Пенальти: не сейчас. Назначай, пока мяч в игре, а не после гола, в перерыве или при возобновлении игры."
-        "chi"   "点球：现在不行。请在球处于比赛状态时判罚，不能在进球后、休息时或重新开球前后。"
-        "it"    "Rigore: non ora. Si assegna a palla in gioco, non dopo un gol, durante una pausa o una ripresa del gioco."
-        "jp"    "PK: 今は不可。ボールがインプレー中に与えること。ゴール直後、休憩中、リスタート前後は不可。"
+        "en"    "Penalty: not during a match. Penalties are only taken in the shootout after overtime."
+        "es"    "Penal: no durante un partido. Los penales solo se patean en la tanda despues del tiempo extra."
+        "pt"    "Penalti: nao durante uma partida. Os penaltis so sao cobrados na disputa depois da prorrogacao."
+        "fr"    "Penalty : pas pendant un match. Les penaltys se tirent seulement dans la seance de tirs au but apres la prolongation."
+        "de"    "Elfmeter: nicht waehrend eines Spiels. Elfmeter gibt es nur im Elfmeterschiessen nach der Verlaengerung."
+        "ru"    "Пенальти: не во время матча. Пенальти бьют только в серии после дополнительного времени."
+        "chi"   "点球：比赛进行中不能罚点球。点球只在加时赛后的点球大战中进行。"
+        "it"    "Rigore: non durante una partita. I rigori si tirano solo nella serie dopo i tempi supplementari."
+        "jp"    "PK: 試合中はできません。PKは延長戦後のPK戦でのみ行います。"
     }
 
     "Penalty_Turn"
@@ -1732,6 +1732,20 @@
         "chi"   "点球未进：{1} 罚丢了。"
         "it"    "Rigore sbagliato: {1} ha sbagliato."
         "jp"    "PK失敗: {1}が外した。"
+    }
+
+    "Penalty_Fake_Miss"
+    {
+        "#format"   "{1:N}"
+        "en"    "Failed fake: {1} swung near the ball without touching it. It counts as a miss."
+        "es"    "Fake errado: {1} acuchillo cerca de la pelota sin tocarla. Cuenta como errado."
+        "pt"    "Finta falhada: {1} golpeou perto da bola sem toca-la. Conta como erro."
+        "fr"    "Feinte ratee : {1} a frappe pres du ballon sans le toucher. Le penalty est manque."
+        "de"    "Missglueckte Finte: {1} hat neben dem Ball zugestochen, ohne ihn zu treffen. Zaehlt als verschossen."
+        "ru"    "Неудачный финт: {1} ударил рядом с мячом и не задел его. Засчитан промах."
+        "chi"   "假动作失败：{1} 在球旁挥刀却没碰到球，算作罚丢。"
+        "it"    "Finta fallita: {1} ha colpito vicino al pallone senza toccarlo. Conta come rigore sbagliato."
+        "jp"    "フェイント失敗: {1}はボールの近くで空振りした。失敗扱い。"
     }
 
     "Penalty_Score"

@@ -6,7 +6,7 @@
 #include <sdkhooks>
 #include <cstrike>
 
-#define PLUGIN_VERSION "1.2.0"
+#define PLUGIN_VERSION "1.2.1"
 
 #if !defined IN_SPEED
 #define IN_SPEED (1 << 17)
@@ -17,7 +17,11 @@
 #define MAX_ENTITY_NAME 64
 #define MAX_AUTH_ID_LENGTH 32
 #define PENALTY_MAX_SHOTS 5
-#define PENALTY_SHOOTER_DISTANCE 96.0
+// The shooter starts this far behind the ball, just outside the penalty area
+// of the official map, and runs up to take the kick.
+#define PENALTY_SHOOTER_DISTANCE 256.0
+// Closest the shooter is placed when something stands in the way.
+#define PENALTY_SHOOTER_MIN_DISTANCE 96.0
 #define PENALTY_ROUND_START_DELAY 1.0
 #define OVERTIME_PERIODS 2
 #define CHAT_INPUT_TIMEOUT 30.0
@@ -273,7 +277,7 @@ public void OnPluginStart()
 	gCvarMatchOvertime = CreateConVar("soccer_mod_match_overtime", "1", "Play overtime when a match is tied after regulation.", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	gCvarMatchOvertimePercent = CreateConVar("soccer_mod_match_overtime_percent", "25.0", "Overtime length as a percentage of total match time, rounded up to full minutes and played in two halves. Example: 2 periods of 3 minutes = 6 minutes; 25% = 1:30, rounded up to 2 minutes of overtime.", FCVAR_NOTIFY, true, 1.0, true, 100.0);
 	gCvarMatchGoldenGoal = CreateConVar("soccer_mod_match_golden_goal", "0", "1 = the first goal during overtime wins; if overtime ends tied, the match remains tied. 0 = overtime is played in full.", FCVAR_NOTIFY, true, 0.0, true, 1.0);
-	gCvarPenaltyShotTime = CreateConVar("sm_soccer_penalty_shot_time", "20", "Seconds the shooter has to take a penalty before it counts as a miss.", FCVAR_NOTIFY, true, 3.0, true, 60.0);
+	gCvarPenaltyShotTime = CreateConVar("sm_soccer_penalty_shot_time", "12", "Seconds the shooter has to take a penalty before it counts as a miss.", FCVAR_NOTIFY, true, 3.0, true, 60.0);
 	gCvarPenaltyShotDelay = CreateConVar("sm_soccer_penalty_shot_delay", "4.0", "Delay in seconds before restarting to the next penalty shot.", FCVAR_NOTIFY, true, 0.2, true, 10.0);
 	gCvarPenaltyTurnSound = CreateConVar("sm_soccer_penalty_turn_sound", "buttons/blip1.wav", "Sound played to the shooter when it is their penalty turn. Empty disables.", FCVAR_NONE);
 	gCvarTrainingBallModel = CreateConVar("sm_soccer_training_ball_model", "models/ayrton09/fifa_trionda_2026/trionda_2026.mdl", "Model used for spawned training balls. Shipped: models/ayrton09/fifa_trionda_2026/trionda_2026.mdl (Trionda) and models/ayrton09/argentum_ball/argentum_ball.mdl (Argentum). Empty disables training ball spawning.", FCVAR_NONE);
@@ -691,6 +695,14 @@ public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3
 	return Plugin_Continue;
 }
 
+public void OnPlayerRunCmdPost(int client, int buttons, int impulse, const float vel[3], const float angles[3], int weapon, int subtype, int cmdnum, int tickcount, int seed, const int mouse[2])
+{
+	if (gPenaltyActive && client == gPenaltyShooter && IsPlayerAlive(client))
+	{
+		CheckPenaltyFake(client);
+	}
+}
+
 public Action EventRoundStart(Event event, const char[] name, bool dontBroadcast)
 {
 	if (!IsSoccerAvailable())
@@ -789,9 +801,8 @@ public Action EventRoundEnd(Event event, const char[] name, bool dontBroadcast)
 		return Plugin_Continue;
 	}
 
-	// A live penalty resolves from the same round end a normal goal uses. A match
-	// penalty goes through the usual checks below like any other goal.
-	if (gPenaltyActive && !IsMatchPenalty())
+	// A live penalty resolves from the same round end a normal goal uses.
+	if (gPenaltyActive)
 	{
 		HandleGoal(winner, true);
 		return Plugin_Continue;
@@ -815,13 +826,6 @@ void QueueKickoffAfterRoundTimeout()
 	if (!gMatchLive || gRestartingPeriod || gInBreak || gShootoutActive || gKickoffQueued)
 	{
 		return;
-	}
-
-	// The new round moves the ball off the spot, so a match penalty not yet
-	// kicked is dropped in favour of the kickoff.
-	if (IsMatchPenalty())
-	{
-		EndMatchPenalty(false);
 	}
 
 	StopPeriodClock();
@@ -3430,18 +3434,12 @@ void HandleGoal(int scoringTeam, bool waitForRoundStart)
 
 	if (gPenaltyActive)
 	{
-		if (!IsMatchPenalty())
-		{
-			// The round winner is whoever attacks the goal the ball went into. With
-			// the kick spot at the defending team's goal that is the shooting team;
-			// without a known orientation any goal during the kick counts.
-			gLastGoalTime = now;
-			ResolvePenalty(!gPenaltyKickSpotOriented || scoringTeam == gPenaltyTeam);
-			return;
-		}
-
-		// A match penalty nobody kicked yet: the goal is played as a normal one.
-		EndMatchPenalty(false);
+		// The round winner is whoever attacks the goal the ball went into. With
+		// the kick spot at the defending team's goal that is the shooting team;
+		// without a known orientation any goal during the kick counts.
+		gLastGoalTime = now;
+		ResolvePenalty(!gPenaltyKickSpotOriented || scoringTeam == gPenaltyTeam);
+		return;
 	}
 
 	if (gRoundGoalHandled)
@@ -3591,7 +3589,7 @@ bool CanRegisterMatchBallTouch()
 
 void BeginPeriodClockAfterKickoff()
 {
-	if (!gMatchLive || gPaused || gInBreak || gRestartingPeriod || !gKickoffActive || gKickoffFrozen || gPenaltyActive)
+	if (!gMatchLive || gPaused || gInBreak || gRestartingPeriod || !gKickoffActive || gKickoffFrozen)
 	{
 		return;
 	}
@@ -3731,20 +3729,25 @@ public void FrameUpdateClientScoreboard(any userid)
 
 void RegisterPenaltyTouch(int client)
 {
-	if (!gPenaltyActive || !gPenaltyWaitingForKick || client != gPenaltyShooter)
+	if (!gPenaltyActive)
 	{
+		return;
+	}
+	if (!gPenaltyWaitingForKick)
+	{
+		if (IsPenaltyGoalkeeper(client))
+		{
+			SavePenalty(client);
+		}
+		return;
+	}
+	if (client != gPenaltyShooter)
+	{
+		RequestFrame(FrameReplacePenaltyBall);
 		return;
 	}
 
 	PrintToChatAll("%t", "Penalty_Live");
-	// In a match the kick puts the ball back in play: what follows is normal
-	// play, scored, credited and restarted like any other goal.
-	if (IsMatchPenalty())
-	{
-		EndMatchPenalty();
-		return;
-	}
-
 	gPenaltyWaitingForKick = false;
 	StartPenaltyResultClock();
 	if (gShootoutActive)
@@ -3753,31 +3756,12 @@ void RegisterPenaltyTouch(int client)
 	}
 }
 
-// A penalty awarded during a live match, as opposed to practice or a shootout.
-bool IsMatchPenalty()
-{
-	return gPenaltyActive && gMatchLive && !gShootoutActive;
-}
-
-void EndMatchPenalty(bool resumeClock = true)
-{
-	KillPenaltyTimer();
-	gPenaltyActive = false;
-	gPenaltyWaitingForKick = false;
-	gPenaltyShooter = 0;
-	gPenaltyGoalkeeper = 0;
-	if (resumeClock)
-	{
-		ResumeMatchClock();
-	}
-}
-
 // Restarts whichever match clock was stopped, unless something else still
 // holds play: a pause, a break, a restart or a kickoff (whose first touch
 // starts the clock instead).
 void ResumeMatchClock()
 {
-	if (!gMatchLive || gPaused || gUnpausing || gInBreak || gRestartingPeriod || gKickoffActive || gPenaltyActive)
+	if (!gMatchLive || gPaused || gUnpausing || gInBreak || gRestartingPeriod || gKickoffActive)
 	{
 		return;
 	}
@@ -5527,11 +5511,11 @@ bool StartPenalty(int team, int shooter, int goalkeeper, bool fromShootout = fal
 		return false;
 	}
 
-	// In a match a penalty is given while the ball is in play, not after a goal,
-	// in a break or around a restart, whose new round would undo the placement.
-	if (gMatchLive && !fromShootout && (gRoundEnded || gKickoffQueued || gInBreak || gRestartingPeriod))
+	// Penalties are only taken in the shootout after overtime, or for practice
+	// outside a match; never during one.
+	if (gMatchLive)
 	{
-		PrintToChatAll("%t", "Penalty_Not_Now");
+		PrintToChatAll("%t", "Penalty_Match_Live");
 		return false;
 	}
 
@@ -5589,24 +5573,13 @@ bool StartPenalty(int team, int shooter, int goalkeeper, bool fromShootout = fal
 	ClearLastSave();
 	gPenaltyKickSpot = kickSpot;
 	gPenaltyKickSpotOriented = oriented;
-	if (gMatchLive && !fromShootout)
-	{
-		// The penalty replaces a kickoff still waiting, and the clock waits for
-		// the kick as it would for that kickoff.
-		if (gKickoffActive)
-		{
-			EndKickoff();
-		}
-		StopPeriodClock();
-		StopStoppageClock();
-	}
 	gPenaltyTeam = team;
 	gPenaltyShooter = shooter;
 	gPenaltyGoalkeeper = goalkeeper;
 
 	float shooterPos[3];
 	float shooterAngles[3];
-	GetPenaltyShooterPlacement(shooterPos, shooterAngles);
+	GetPenaltyShooterPlacement(shooter, shooterPos, shooterAngles);
 	TeleportEntity(shooter, shooterPos, shooterAngles, NULL_VECTOR);
 
 	if (IsValidClient(goalkeeper))
@@ -5633,7 +5606,6 @@ bool StartPenalty(int team, int shooter, int goalkeeper, bool fromShootout = fal
 		PrintToChatAll("%t", "Penalty_Turn_NoGk", gPenaltyShooter, teamName);
 	}
 	PlayPenaltyTurnSound(gPenaltyShooter);
-	PlayPenaltyWhistle();
 	return true;
 }
 
@@ -5702,10 +5674,11 @@ float GetFlatDistance(const float a[3], const float b[3])
 }
 
 // The attacked goal is whichever end the kick spot sits on, so the direction from
-// the centre of the pitch to the spot points straight at it. The shooter stands that
-// far behind the ball, facing the goal. Without a usable centre we keep the old fixed
-// offset so nothing breaks on maps where the ball origin was never cached.
-void GetPenaltyShooterPlacement(float position[3], float angles[3])
+// the centre of the pitch to the spot points straight at it. The shooter stands
+// behind the ball, facing the goal: just outside the area, or closer when a wall
+// or the end of a smaller pitch is in the way. Without a usable centre we keep the
+// old fixed offset so nothing breaks on maps where the ball origin was never cached.
+void GetPenaltyShooterPlacement(int shooter, float position[3], float angles[3])
 {
 	float toGoal[3];
 	toGoal[0] = 0.0;
@@ -5723,16 +5696,30 @@ void GetPenaltyShooterPlacement(float position[3], float angles[3])
 
 	if (NormalizeVector(toGoal, toGoal) <= 0.0)
 	{
-		position[0] -= PENALTY_SHOOTER_DISTANCE;
+		position[0] -= PENALTY_SHOOTER_MIN_DISTANCE;
 		angles[0] = 0.0;
 		angles[1] = 0.0;
 		angles[2] = 0.0;
 		return;
 	}
 
-	position[0] -= toGoal[0] * PENALTY_SHOOTER_DISTANCE;
-	position[1] -= toGoal[1] * PENALTY_SHOOTER_DISTANCE;
 	GetVectorAngles(toGoal, angles);
+	for (float distance = PENALTY_SHOOTER_DISTANCE; distance >= PENALTY_SHOOTER_MIN_DISTANCE; distance -= 32.0)
+	{
+		float candidate[3];
+		candidate[0] = gPenaltyKickSpot[0] - toGoal[0] * distance;
+		candidate[1] = gPenaltyKickSpot[1] - toGoal[1] * distance;
+		candidate[2] = gPenaltyKickSpot[2];
+		if (FindStandingSpot(candidate, shooter, position))
+		{
+			return;
+		}
+	}
+
+	// No room anywhere along the line: the old spot right behind the ball.
+	position[0] = gPenaltyKickSpot[0] - toGoal[0] * PENALTY_SHOOTER_MIN_DISTANCE;
+	position[1] = gPenaltyKickSpot[1] - toGoal[1] * PENALTY_SHOOTER_MIN_DISTANCE;
+	position[2] = gPenaltyKickSpot[2];
 }
 
 void ResolvePenalty(bool scored)
@@ -5744,11 +5731,6 @@ void ResolvePenalty(bool scored)
 
 	KillPenaltyTimer();
 	PrintToChatAll("%t", scored ? "Penalty_Goal" : "Penalty_Miss", gPenaltyShooter);
-	if (IsMatchPenalty())
-	{
-		EndMatchPenalty();
-		return;
-	}
 	if (gShootoutActive)
 	{
 		if (gPenaltyTeam == TEAM_CT)

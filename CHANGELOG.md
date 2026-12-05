@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.2.1
+
+### Penalties
+- The kicker starts just outside the penalty area, 256 units behind the ball on the official map's scale, and runs up to it, instead of standing right behind it. Where a wall or a smaller pitch leaves no room there, the kicker is placed closer, never inside the wall.
+- 12 seconds to take a penalty instead of 20 (`sm_soccer_penalty_shot_time`). The whistle no longer opens each kick: it blows once, with 5 seconds left (`sm_soccer_penalty_warning_time`, was 10).
+- Penalties are no longer given during a match: they are only taken in the shootout after overtime, and outside a match for practice. Trying one during a match shows a notice instead.
+- A failed fake counts as a miss: a knife swing by the kicker within `sm_soccer_penalty_fake_distance` (128) units of the ball that does not touch it ends the kick as a miss. A swing with another player right next to the kicker, such as a goalkeeper rushing out, is not counted.
+- The goalkeeper touching the kicked ball with the knife is a save: the kick is a miss right away, even if the ball rolls in afterwards. Like penalty goals, it does not count in the points or the ranking. Before, nothing was counted and the kick only ended when the ball went in or the time ran out.
+- A kick that is not in 3 seconds after it is taken is a miss (`sm_soccer_penalty_result_time`, was 5).
+- The players waiting during a shootout stand farther apart, two steps from each other instead of packed together. A ball knocked off the spot by anyone but the kicker before the kick is put back.
+
+### Build
+- The build workflow uses the current GitHub Actions (checkout and upload-artifact v7, setup-sp pinned to v1.3.1), and Dependabot keeps them up to date.
+
+Compiled with SourcePawn 1.12.0.7260, no warnings.
+Plugin SHA256: `06E2AC9693A67C35B46A7C150659ED36473AE2635ECA76D9BC1ABF1F3099FA91`
+
 ## 1.2.0
 
 ### New map and ball

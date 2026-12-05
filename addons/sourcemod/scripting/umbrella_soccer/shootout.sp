@@ -4,10 +4,11 @@
 // team's captain lines up its kickers from a menu (an admin does it for a team
 // without a captain), and nothing is kicked until both orders are set. Then the
 // order is shown in chat, a coin toss picks who kicks first and the kicks start
-// five seconds later. Everyone else waits frozen at a spot marked from the menu
-// (the centre spot by default); the kicker is placed behind the ball and the
-// defending goalkeeper on the goal line. The HUD shows each team's goals and
-// misses like a TV graphic.
+// five seconds later. Everyone else waits frozen, spread apart, at a spot marked
+// from the menu (the centre spot by default); the kicker starts outside the
+// penalty area and the defending goalkeeper on the goal line. A knife swing
+// by the kicker near the ball that misses it is a failed fake, a miss. The HUD
+// shows each team's goals and misses like a TV graphic.
 //
 // The map's goal triggers would kill the team that concedes and restart the
 // round. While penalties are being taken they are held back: the plugin itself
@@ -26,6 +27,12 @@
 #define PENALTY_GOAL_HOLD_TIME 3.0
 // About 11 m from the goal line at the official map's scale.
 #define PENALTY_DEFAULT_SPOT_DISTANCE 312.0
+// Time for a knife hit to reach the ball before a swing counts as a fake.
+#define PENALTY_FAKE_CHECK_DELAY 0.2
+// A swing with another player this close may have hit them, not missed the ball.
+#define PENALTY_FAKE_BLOCK_DISTANCE 96.0
+// Distance between the players at the waiting spot (a player is 32 units wide).
+#define SHOOTOUT_WAIT_SPACING 80.0
 #define SHOOTOUT_RESULT_GOAL 1
 #define SHOOTOUT_RESULT_MISS 2
 
@@ -34,6 +41,7 @@ ConVar gCvarShootoutAfterOvertime;
 ConVar gCvarShootoutOrderTime;
 ConVar gCvarPenaltyWarningTime;
 ConVar gCvarPenaltyResultTime;
+ConVar gCvarPenaltyFakeDistance;
 ConVar gCvarPenaltyWhistle;
 ConVar gCvarShootoutEndWhistle;
 
@@ -69,15 +77,19 @@ int gShootoutFrozenShooter;
 Handle gPenaltyWarningTimer;
 float gPenaltyDeadline;
 float gPenaltyGoalHoldUntil;
+// The shooter's knife and when it was next ready to swing, to see each swing.
+int gPenaltyKnifeRef = INVALID_ENT_REFERENCE;
+float gPenaltyKnifeReady;
 
 void ShootoutOnPluginStart()
 {
 	gCvarShootoutKickers = CreateConVar("sm_soccer_shootout_kickers", "5", "Kickers per team in a penalty shootout before sudden death, when the shootout starts by itself or no number is given.", FCVAR_NOTIFY, true, 1.0, true, float(SHOOTOUT_MAX_KICKERS));
 	gCvarShootoutAfterOvertime = CreateConVar("sm_soccer_shootout_after_overtime", "1", "Start a penalty shootout by itself when overtime ends tied.", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	gCvarShootoutOrderTime = CreateConVar("sm_soccer_shootout_order_time", "120", "Seconds the captains have to line up their kickers before the rest of the order is filled in automatically. 0 waits for them.", FCVAR_NOTIFY, true, 0.0, true, 600.0);
-	gCvarPenaltyWarningTime = CreateConVar("sm_soccer_penalty_warning_time", "10", "Seconds left to take a penalty when the whistle blows again to hurry the shooter. 0 disables.", FCVAR_NOTIFY, true, 0.0, true, 60.0);
-	gCvarPenaltyResultTime = CreateConVar("sm_soccer_penalty_result_time", "5", "Seconds after the kick for the ball to go in before a shootout or practice penalty counts as a miss.", FCVAR_NOTIFY, true, 1.0, true, 30.0);
-	gCvarPenaltyWhistle = CreateConVar("sm_soccer_penalty_whistle", "umbrella_soccer/whistle_short.wav", "Whistle played to everyone when a penalty can be taken and again when the shooter is running out of time. Empty disables.", FCVAR_NONE);
+	gCvarPenaltyWarningTime = CreateConVar("sm_soccer_penalty_warning_time", "5", "Seconds left to take a penalty when the whistle blows to hurry the shooter. 0 disables.", FCVAR_NOTIFY, true, 0.0, true, 60.0);
+	gCvarPenaltyResultTime = CreateConVar("sm_soccer_penalty_result_time", "3", "Seconds after the kick for the ball to go in before a shootout or practice penalty counts as a miss.", FCVAR_NOTIFY, true, 1.0, true, 30.0);
+	gCvarPenaltyFakeDistance = CreateConVar("sm_soccer_penalty_fake_distance", "128", "A knife swing by the penalty shooter this close to the ball (in units) that does not touch it is a failed fake and counts as a miss. 0 disables.", FCVAR_NOTIFY, true, 0.0, true, 1024.0);
+	gCvarPenaltyWhistle = CreateConVar("sm_soccer_penalty_whistle", "umbrella_soccer/whistle_short.wav", "Whistle played to everyone when the penalty shooter is running out of time. Empty disables.", FCVAR_NONE);
 	gCvarShootoutEndWhistle = CreateConVar("sm_soccer_shootout_end_whistle", "umbrella_soccer/whistle_long.wav", "Whistle played to everyone when a penalty shootout ends. Empty disables.", FCVAR_NONE);
 	BuildPath(Path_SM, gPenaltySpotsPath, sizeof(gPenaltySpotsPath), "configs/umbrella_soccer_penalty_spots.cfg");
 	RegConsoleCmd("sm_kickers", CmdKickers, "Captains: line up the penalty shootout kickers.");
@@ -882,7 +894,7 @@ void ExtendShootoutOrder(int team)
 }
 
 // Everyone but the kicker and the defending goalkeeper waits frozen at the
-// waiting spot, so nobody gets in the way of a kick.
+// waiting spot, spread apart, so nobody gets in the way of a kick.
 void ArrangeShootoutPlayers(int shooter, int goalkeeper)
 {
 	gShootoutFrozenShooter = 0;
@@ -992,8 +1004,8 @@ bool GetShootoutWaitSpot(float spot[3])
 	return false;
 }
 
-// Places a player in the first free spot on rings around the centre, so the
-// players waiting there never end up inside each other.
+// Places a player in the first free spot on rings around the centre, a couple
+// of steps apart, so the players waiting there are not packed together.
 void TeleportToWaitingSlot(int client, const float center[3])
 {
 	float still[3];
@@ -1001,7 +1013,7 @@ void TeleportToWaitingSlot(int client, const float center[3])
 	for (int ring = 0; ring <= 6; ring++)
 	{
 		int count = ring == 0 ? 1 : ring * 6;
-		float radius = 44.0 * float(ring);
+		float radius = SHOOTOUT_WAIT_SPACING * float(ring);
 		for (int i = 0; i < count; i++)
 		{
 			float angle = 2.0 * FLOAT_PI * float(i) / float(count);
@@ -1232,6 +1244,7 @@ bool HasDefaultPenaltySpots()
 void StartPenaltyKickClock()
 {
 	KillPenaltyTimer();
+	gPenaltyKnifeRef = INVALID_ENT_REFERENCE;
 	float shotTime = gCvarPenaltyShotTime.FloatValue;
 	gPenaltyDeadline = GetGameTime() + shotTime;
 	gPenaltyTimer = CreateTimer(shotTime, TimerPenaltyTimeout, _, TIMER_FLAG_NO_MAPCHANGE);
@@ -1264,6 +1277,127 @@ public Action TimerPenaltyWarning(Handle timer)
 	PrintCenterText(gPenaltyShooter, "%t", "Penalty_Hurry", seconds);
 	PrintToChat(gPenaltyShooter, "%t", "Penalty_Hurry", seconds);
 	return Plugin_Stop;
+}
+
+// A failed fake is not allowed: a knife swing by the shooter near the ball that
+// does not touch it is a miss. A swing shows as the knife's next attack time
+// moving forward.
+void CheckPenaltyFake(int client)
+{
+	if (client != gPenaltyShooter || !gPenaltyActive || !gPenaltyWaitingForKick)
+	{
+		return;
+	}
+
+	int knife = GetEntPropEnt(client, Prop_Send, "m_hActiveWeapon");
+	char classname[32];
+	if (knife == -1 || !GetEntityClassname(knife, classname, sizeof(classname)) || !StrEqual(classname, "weapon_knife"))
+	{
+		gPenaltyKnifeRef = INVALID_ENT_REFERENCE;
+		return;
+	}
+
+	float ready = GetEntPropFloat(knife, Prop_Send, "m_flNextPrimaryAttack");
+	float readySecondary = GetEntPropFloat(knife, Prop_Send, "m_flNextSecondaryAttack");
+	if (readySecondary > ready)
+	{
+		ready = readySecondary;
+	}
+	int ref = EntIndexToEntRef(knife);
+	bool swung = ref == gPenaltyKnifeRef && ready > gPenaltyKnifeReady;
+	gPenaltyKnifeRef = ref;
+	gPenaltyKnifeReady = ready;
+
+	float distance = gCvarPenaltyFakeDistance.FloatValue;
+	int ball = GetTrackedBallEntity();
+	if (!swung || distance <= 0.0 || ball == -1)
+	{
+		return;
+	}
+
+	float ballOrigin[3];
+	float origin[3];
+	GetEntPropVector(ball, Prop_Send, "m_vecOrigin", ballOrigin);
+	GetClientAbsOrigin(client, origin);
+	if (GetFlatDistance(origin, ballOrigin) <= distance && !IsPlayerNearShooter(client, origin))
+	{
+		// The ball may only take the hit a moment after the swing.
+		CreateTimer(PENALTY_FAKE_CHECK_DELAY, TimerPenaltyFake, GetClientUserId(client), TIMER_FLAG_NO_MAPCHANGE);
+	}
+}
+
+// A swing that may have hit another player (a goalkeeper rushing out to block
+// it) is not held against the kicker.
+bool IsPlayerNearShooter(int shooter, const float origin[3])
+{
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (client == shooter || !IsClientInGame(client) || !IsPlayerAlive(client))
+		{
+			continue;
+		}
+
+		float other[3];
+		GetClientAbsOrigin(client, other);
+		if (GetVectorDistance(origin, other) <= PENALTY_FAKE_BLOCK_DISTANCE)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+public Action TimerPenaltyFake(Handle timer, any userid)
+{
+	int client = GetClientOfUserId(userid);
+	if (client == 0 || client != gPenaltyShooter || !gPenaltyActive || !gPenaltyWaitingForKick)
+	{
+		return Plugin_Stop;
+	}
+
+	PrintToChatAll("%t", "Penalty_Fake_Miss", client);
+	if (gShootoutActive)
+	{
+		FreezeShootoutShooter(client);
+	}
+	ResolvePenalty(false);
+	return Plugin_Stop;
+}
+
+// The defending goalkeeper, or with none named, anyone on the defending team.
+bool IsPenaltyGoalkeeper(int client)
+{
+	if (IsValidClient(gPenaltyGoalkeeper))
+	{
+		return client == gPenaltyGoalkeeper;
+	}
+	return IsValidClient(client) && GetClientTeam(client) == GetOppositeTeam(gPenaltyTeam);
+}
+
+// The goalkeeper touching the kicked ball is a save: the kick is a miss right
+// away, even if the ball goes in afterwards. Like penalty goals, it is left out
+// of the points and the ranking.
+void SavePenalty(int goalkeeper)
+{
+	PrintToChatAll("%t", "Save_Announce", goalkeeper);
+	gPenaltyGoalHoldUntil = GetGameTime() + PENALTY_GOAL_HOLD_TIME;
+	ResolvePenalty(false);
+}
+
+// Only the kicker may move the ball off the spot: anyone else's touch before the
+// kick (the goalkeeper, a practice bystander) puts it back.
+public void FrameReplacePenaltyBall(any data)
+{
+	if (!gPenaltyActive || !gPenaltyWaitingForKick)
+	{
+		return;
+	}
+
+	int ball = GetTrackedBallEntity();
+	if (ball != -1)
+	{
+		PlaceBallAtRest(ball, gPenaltyKickSpot);
+	}
 }
 
 void RecordShootoutResult(int team, int kick, bool scored)
@@ -1422,7 +1556,7 @@ bool IsBallGoalTrigger(int entity)
 bool ShouldHoldGoalTriggers()
 {
 	return gShootoutActive
-		|| (gPenaltyActive && !gMatchLive)
+		|| gPenaltyActive
 		|| GetGameTime() < gPenaltyGoalHoldUntil;
 }
 
@@ -1434,7 +1568,7 @@ public Action HookGoalTriggerTouch(int trigger, int other)
 		return Plugin_Continue;
 	}
 
-	if (matchBall && gPenaltyActive && !gPenaltyWaitingForKick && !IsMatchPenalty())
+	if (matchBall && gPenaltyActive && !gPenaltyWaitingForKick)
 	{
 		int conceding = GetGoalTriggerTeam(trigger);
 		bool scored = conceding == 0 || GetOppositeTeam(conceding) == gPenaltyTeam;

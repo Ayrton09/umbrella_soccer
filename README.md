@@ -23,9 +23,9 @@
 | 🏟️ **Matches** | Selectable match length, halftime break, stoppage time, kickoffs, pause with countdown, live score HUD. |
 | ⏱️ **Overtime** | Two overtime halves when a match ends tied, each starting from a restart. Optional golden goal. |
 | 🥅 **Goals** | Goal, assist and own-goal announcements, with the last touches tracked to credit the right players. |
-| 🧤 **Goalkeepers** | `!gk` toggles the goalkeeper kit. Saves are counted inside per-map goalkeeper areas. |
+| 🧤 **Goalkeepers** | `!gk` toggles the goalkeeper kit. Saves are counted inside per-map goalkeeper areas, and on penalties a goalkeeper touch on the kicked ball is a save. |
 | 🏆 **Ranking** | Persistent stats in SQLite or MySQL, with separate match and public rankings, `!rank` and `!top`. |
-| 🎯 **Penalties** | Shootouts that start by themselves after a tied overtime: captains line up their kickers, a TV-style board on the HUD, a referee whistle, and goals called by the plugin without killing anyone. Single penalties too. |
+| 🎯 **Penalties** | Shootouts that start by themselves after a tied overtime: captains line up their kickers, a TV-style board on the HUD, a referee whistle, failed fakes counted as misses, and goals called by the plugin without killing anyone. Single penalties too. |
 | 🟨 **Referee** | Yellow and red cards, score adjustments. Red cards last across maps until a referee removes them. |
 | 👥 **Captains** | Snake draft with 2 to 4 captains and pick menus. Optional limit of players per team. |
 | 🏃 **Sprint** | Stamina sprint on the walk key, shown as armor. |
@@ -143,13 +143,14 @@ All settings live in `cfg/sourcemod/umbrella_soccer.cfg`. The most useful ones:
 
 | Cvar | Default | Description |
 | --- | ---: | --- |
-| `sm_soccer_penalty_shot_time` | `20` | Seconds to take a penalty. |
-| `sm_soccer_penalty_warning_time` | `10` | Seconds left when the whistle blows again to hurry the kicker. `0` = off. |
-| `sm_soccer_penalty_result_time` | `5` | Seconds after the kick for the ball to go in. |
+| `sm_soccer_penalty_shot_time` | `12` | Seconds to take a penalty. |
+| `sm_soccer_penalty_warning_time` | `5` | Seconds left when the whistle blows to hurry the kicker. `0` = off. |
+| `sm_soccer_penalty_result_time` | `3` | Seconds after the kick for the ball to go in. |
+| `sm_soccer_penalty_fake_distance` | `128` | A knife swing by the kicker this close to the ball that misses it is a failed fake, a miss. `0` = off. |
 | `sm_soccer_shootout_kickers` | `5` | Kickers per team when the shootout starts by itself or no number is given. |
 | `sm_soccer_shootout_after_overtime` | `1` | Start a shootout by itself when overtime ends tied. |
 | `sm_soccer_shootout_order_time` | `120` | Seconds to line up the kickers before the rest is filled in automatically. `0` = wait. |
-| `sm_soccer_penalty_whistle` | `umbrella_soccer/whistle_short.wav` | Whistle for each kick and for the warning. Empty = off. |
+| `sm_soccer_penalty_whistle` | `umbrella_soccer/whistle_short.wav` | Whistle when the kicker is running out of time. Empty = off. |
 | `sm_soccer_shootout_end_whistle` | `umbrella_soccer/whistle_long.wav` | Whistle when the shootout ends. Empty = off. |
 
 **Training**
@@ -226,7 +227,7 @@ A shootout starts by itself when overtime ends tied, or from `!soccer` > Match >
 
 1. Each team's captain gets a menu to pick its kickers in order (`!kickers` opens it again). A team without a captain is lined up by an admin, and the penalty menu can fill in any order still open. Nothing is kicked until both orders are set, or until `sm_soccer_shootout_order_time` (2 minutes) runs out and the rest is filled in automatically.
 2. The order is shown in chat, a coin toss picks who kicks first, and the kicks start 5 seconds later.
-3. Everyone waits frozen at the waiting spot. The kicker is placed behind the ball and the defending goalkeeper on the goal line. A whistle opens each kick, and blows again with 10 seconds left. After the kick the kicker stays still, so there are no rebounds.
+3. Everyone else waits frozen at the waiting spot, spread apart. The kicker starts just outside the penalty area and the defending goalkeeper on the goal line. The kicker has 12 seconds, and the whistle blows with 5 left. A knife swing near the ball that does not touch it is a failed fake and counts as a miss. If the goalkeeper touches the kicked ball it is a save, a miss right away. After the kick the kicker stays still, so there are no rebounds.
 4. The HUD shows each team's kicks: `O` goal, `X` miss, `-` still to come. After the set kicks it goes to sudden death, and the winner is announced with the final whistle.
 
 Goals do not kill anyone during penalties: the plugin sees the ball go in and calls it. On maps whose goals are not made with a ball trigger, the goal works as usual instead.

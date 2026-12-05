@@ -8,9 +8,9 @@ jobs:
   compile:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: rumblefrog/setup-sp@master
+      - uses: rumblefrog/setup-sp@v1.3.1
         with:
           version: "1.12.x"
 
@@ -19,7 +19,7 @@ jobs:
           mkdir -p build
           spcomp -E addons/sourcemod/scripting/umbrella_soccer.sp -o build/umbrella_soccer.smx
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: umbrella_soccer
           path: build/umbrella_soccer.smx
