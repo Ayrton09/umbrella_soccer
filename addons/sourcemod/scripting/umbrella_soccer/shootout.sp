@@ -4,9 +4,10 @@
 // team's captain lines up its kickers from a menu (an admin does it for a team
 // without a captain), and nothing is kicked until both orders are set. Then the
 // order is shown in chat, a coin toss picks who kicks first and the kicks start
-// five seconds later. Everyone else waits frozen, spread apart, at a spot marked
-// from the menu (the centre spot by default); the kicker starts outside the
-// penalty area and the defending goalkeeper on the goal line. A knife swing
+// five seconds later. Everyone else waits around a spot marked from the menu (the
+// centre spot by default), free to move between two walls that only stop players
+// and keep them away from the kicks; the kicker is held outside the
+// penalty area until the whistle and the defending goalkeeper on the goal line. A knife swing
 // by the kicker near the ball that misses it is a failed fake, a miss. The HUD
 // shows each team's goals and misses like a TV graphic.
 //
@@ -21,9 +22,6 @@
 #define SHOOTOUT_START_DELAY 5.0
 #define SHOOTOUT_AFTER_OVERTIME_DELAY 2.0
 #define SHOOTOUT_REMINDER_INTERVAL 20.0
-#define SHOOTOUT_BOARD_TIME 12.0
-#define SHOOTOUT_END_HOLD_TIME 8.0
-#define SHOOTOUT_RESTART_DELAY 5.0
 #define PENALTY_GOAL_HOLD_TIME 3.0
 // About 11 m from the goal line at the official map's scale.
 #define PENALTY_DEFAULT_SPOT_DISTANCE 312.0
@@ -33,12 +31,21 @@
 #define PENALTY_FAKE_BLOCK_DISTANCE 96.0
 // Distance between the players at the waiting spot (a player is 32 units wide).
 #define SHOOTOUT_WAIT_SPACING 80.0
+// The walls on both sides of the waiting players: how far each must be from the
+// centre at least, and its size. Beams mark them for the players waiting.
+#define SHOOTOUT_WALL_MIN_OFFSET 192.0
+#define SHOOTOUT_WALL_HALF_THICKNESS 16.0
+#define SHOOTOUT_WALL_HALF_WIDTH 4096.0
+#define SHOOTOUT_WALL_HEIGHT 2048.0
+#define SHOOTOUT_WALL_BEAM_INTERVAL 1.0
+#define SHOOTOUT_WALL_MODEL "models/error.mdl"
 #define SHOOTOUT_RESULT_GOAL 1
 #define SHOOTOUT_RESULT_MISS 2
 
 ConVar gCvarShootoutKickers;
 ConVar gCvarShootoutAfterOvertime;
 ConVar gCvarShootoutOrderTime;
+ConVar gCvarPenaltyWhistleDelay;
 ConVar gCvarPenaltyWarningTime;
 ConVar gCvarPenaltyResultTime;
 ConVar gCvarPenaltyFakeDistance;
@@ -64,17 +71,28 @@ int gShootoutOrderCount[2];
 int gShootoutOrderNext[2];
 bool gShootoutOrderDone[2];
 int gShootoutResult[2][SHOOTOUT_MAX_SLOTS];
-// Players the shootout froze at the waiting spot.
+// Players the shootout keeps at the waiting spot.
 bool gShootoutWaiting[MAXPLAYERS + 1];
+// The two walls, and the stretch of pitch between them: its axis and how far it
+// reaches from the centre spot each way.
+int gShootoutWallRef[2] = {INVALID_ENT_REFERENCE, INVALID_ENT_REFERENCE};
+bool gShootoutWallsUp;
+int gShootoutWallAxis;
+float gShootoutWallOffset;
+float gShootoutWallBeam[2][2][3];
+Handle gShootoutWallTimer;
 int gShootoutWinner;
-float gShootoutBoardUntil;
+// The board of a finished shootout, up until the next round.
+bool gShootoutBoardHeld;
 Handle gShootoutReminderTimer;
 Handle gShootoutOrderTimer;
-Handle gShootoutRestartTimer;
 // The kicker of the last kick, held still until the result (userid).
 int gShootoutFrozenShooter;
 
 Handle gPenaltyWarningTimer;
+Handle gPenaltyWhistleTimer;
+// Userid of the shooter held still until the whistle, 0 when nobody is.
+int gPenaltyHeldShooter;
 float gPenaltyDeadline;
 float gPenaltyGoalHoldUntil;
 // The shooter's knife and when it was next ready to swing, to see each swing.
@@ -86,10 +104,11 @@ void ShootoutOnPluginStart()
 	gCvarShootoutKickers = CreateConVar("sm_soccer_shootout_kickers", "5", "Kickers per team in a penalty shootout before sudden death, when the shootout starts by itself or no number is given.", FCVAR_NOTIFY, true, 1.0, true, float(SHOOTOUT_MAX_KICKERS));
 	gCvarShootoutAfterOvertime = CreateConVar("sm_soccer_shootout_after_overtime", "1", "Start a penalty shootout by itself when overtime ends tied.", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	gCvarShootoutOrderTime = CreateConVar("sm_soccer_shootout_order_time", "120", "Seconds the captains have to line up their kickers before the rest of the order is filled in automatically. 0 waits for them.", FCVAR_NOTIFY, true, 0.0, true, 600.0);
-	gCvarPenaltyWarningTime = CreateConVar("sm_soccer_penalty_warning_time", "5", "Seconds left to take a penalty when the whistle blows to hurry the shooter. 0 disables.", FCVAR_NOTIFY, true, 0.0, true, 60.0);
+	gCvarPenaltyWhistleDelay = CreateConVar("sm_soccer_penalty_whistle_delay", "5", "Seconds the penalty shooter is held still before the whistle lets them go and the time to kick starts. 0 blows it at once.", FCVAR_NOTIFY, true, 0.0, true, 15.0);
+	gCvarPenaltyWarningTime = CreateConVar("sm_soccer_penalty_warning_time", "5", "Seconds left to take a penalty when a message hurries the shooter. 0 disables.", FCVAR_NOTIFY, true, 0.0, true, 60.0);
 	gCvarPenaltyResultTime = CreateConVar("sm_soccer_penalty_result_time", "3", "Seconds after the kick for the ball to go in before a shootout or practice penalty counts as a miss.", FCVAR_NOTIFY, true, 1.0, true, 30.0);
 	gCvarPenaltyFakeDistance = CreateConVar("sm_soccer_penalty_fake_distance", "128", "A knife swing by the penalty shooter this close to the ball (in units) that does not touch it is a failed fake and counts as a miss. 0 disables.", FCVAR_NOTIFY, true, 0.0, true, 1024.0);
-	gCvarPenaltyWhistle = CreateConVar("sm_soccer_penalty_whistle", "umbrella_soccer/whistle_short.wav", "Whistle played to everyone when the penalty shooter is running out of time. Empty disables.", FCVAR_NONE);
+	gCvarPenaltyWhistle = CreateConVar("sm_soccer_penalty_whistle", "umbrella_soccer/whistle_short.wav", "Whistle played to everyone when the penalty shooter may go and kick. Empty disables.", FCVAR_NONE);
 	gCvarShootoutEndWhistle = CreateConVar("sm_soccer_shootout_end_whistle", "umbrella_soccer/whistle_long.wav", "Whistle played to everyone when a penalty shootout ends. Empty disables.", FCVAR_NONE);
 	BuildPath(Path_SM, gPenaltySpotsPath, sizeof(gPenaltySpotsPath), "configs/umbrella_soccer_penalty_spots.cfg");
 	RegConsoleCmd("sm_kickers", CmdKickers, "Captains: line up the penalty shootout kickers.");
@@ -99,6 +118,7 @@ void ShootoutOnMapStart()
 {
 	EndShootoutState();
 	gPenaltyGoalHoldUntil = 0.0;
+	PrecacheModel(SHOOTOUT_WALL_MODEL, true);
 	LoadPenaltySpots();
 }
 
@@ -146,8 +166,15 @@ void ShootoutOnSpawnApplied(int client)
 	{
 		TeleportToWaitingSlot(client, spot);
 	}
-	SetEntityMoveType(client, MOVETYPE_NONE);
+	ApplyShootoutWaitState(client);
+}
+
+// Between the walls the players waiting move freely; where the walls do not fit
+// they wait frozen.
+void ApplyShootoutWaitState(int client)
+{
 	gShootoutWaiting[client] = true;
+	SetEntityMoveType(client, gShootoutWallsUp && !gRedCard[client] ? MOVETYPE_WALK : MOVETYPE_NONE);
 }
 
 int ShootoutIndex(int team)
@@ -424,12 +451,13 @@ public Action TimerShootoutReminder(Handle timer)
 		return Plugin_Stop;
 	}
 
-	// An order is complete once nobody is left to pick, for example after the
-	// players still unpicked left.
+	// Nobody is left to pick on a team that emptied. Any other order waits to be
+	// confirmed.
 	for (int team = TEAM_T; team <= TEAM_CT && gShootoutChoosing; team++)
 	{
 		int index = ShootoutIndex(team);
-		if (!gShootoutOrderDone[index] && gShootoutOrderCount[index] >= GetShootoutOrderTarget(team))
+		PruneShootoutOrder(team);
+		if (!gShootoutOrderDone[index] && GetShootoutOrderTarget(team) == 0)
 		{
 			FinishShootoutOrder(team, false);
 		}
@@ -466,7 +494,7 @@ public Action TimerShootoutReminder(Handle timer)
 			PrintToChatAll("%t", "Shootout_Order_NoCaptain", label);
 			ShowShootoutOrderMenu(chooser, team);
 		}
-		PrintToChat(chooser, "%t", "Shootout_Order_Prompt", label);
+		PrintToChat(chooser, "%t", IsShootoutOrderFull(team) ? "Shootout_Order_Confirm_Prompt" : "Shootout_Order_Prompt", label);
 	}
 	gShootoutReminderTimer = CreateTimer(SHOOTOUT_REMINDER_INTERVAL, TimerShootoutReminder, _, TIMER_FLAG_NO_MAPCHANGE);
 	return Plugin_Stop;
@@ -573,6 +601,61 @@ void HandleShootoutKickersInput(int client, const char[] message)
 	}
 }
 
+// Every kicker is chosen; the order only has to be confirmed.
+bool IsShootoutOrderFull(int team)
+{
+	return gShootoutOrderCount[ShootoutIndex(team)] >= GetShootoutOrderTarget(team);
+}
+
+void RemoveShootoutKickerAt(int team, int position)
+{
+	int index = ShootoutIndex(team);
+	gShootoutOrderCount[index]--;
+	for (int i = position; i < gShootoutOrderCount[index]; i++)
+	{
+		gShootoutOrder[index][i] = gShootoutOrder[index][i + 1];
+	}
+}
+
+// While an order is being set, players who left or changed team give up their
+// place in it.
+void PruneShootoutOrder(int team)
+{
+	int index = ShootoutIndex(team);
+	if (!gShootoutChoosing || gShootoutOrderDone[index])
+	{
+		return;
+	}
+
+	for (int i = gShootoutOrderCount[index] - 1; i >= 0; i--)
+	{
+		if (!IsShootoutEligible(GetClientOfUserId(gShootoutOrder[index][i]), team))
+		{
+			RemoveShootoutKickerAt(team, i);
+		}
+	}
+}
+
+// Takes a kicker picked by mistake off the order; the ones after move up.
+void RemoveShootoutKicker(int team, int client)
+{
+	int index = ShootoutIndex(team);
+	int userid = GetClientUserId(client);
+	for (int i = 0; i < gShootoutOrderCount[index]; i++)
+	{
+		if (gShootoutOrder[index][i] == userid)
+		{
+			RemoveShootoutKickerAt(team, i);
+			char label[16];
+			GetTeamNameServer(team, label, sizeof(label));
+			PrintToChatAll("%t", "Shootout_Order_Removed", label, client);
+			return;
+		}
+	}
+}
+
+// Picking a player adds them to the order and picking a chosen one takes them
+// off it. Nothing is final until the full order is confirmed.
 void ShowShootoutOrderMenu(int client, int team)
 {
 	if (!CanChooseShootoutOrder(client, team))
@@ -580,31 +663,48 @@ void ShowShootoutOrderMenu(int client, int team)
 		return;
 	}
 
+	PruneShootoutOrder(team);
 	int index = ShootoutIndex(team);
+	bool full = IsShootoutOrderFull(team);
 	Menu menu = new Menu(MenuHandlerShootoutOrder);
 	char label[16];
 	GetTeamNameServer(team, label, sizeof(label));
 	char title[192];
-	Format(title, sizeof(title), "%T", "Menu_Shootout_Order_Title", client, label, gShootoutOrderCount[index] + 1, GetShootoutOrderTarget(team));
+	if (full)
+	{
+		Format(title, sizeof(title), "%T", "Menu_Shootout_Order_Full_Title", client, label);
+	}
+	else
+	{
+		Format(title, sizeof(title), "%T", "Menu_Shootout_Order_Title", client, label, gShootoutOrderCount[index] + 1, GetShootoutOrderTarget(team));
+	}
 	menu.SetTitle(title);
 
 	char info[32];
-	Format(info, sizeof(info), "%d:auto", team);
-	char text[96];
-	Format(text, sizeof(text), "%T", "Menu_Shootout_Order_Auto", client);
+	Format(info, sizeof(info), "%d:%s", team, full ? "confirm" : "auto");
+	char text[128];
+	Format(text, sizeof(text), "%T", full ? "Menu_Shootout_Order_Confirm" : "Menu_Shootout_Order_Auto", client);
 	menu.AddItem(info, text);
 
-	for (int target = 1; target <= MaxClients; target++)
+	for (int target = 1; target <= MaxClients && !full; target++)
 	{
 		if (!IsShootoutEligible(target, team) || IsInShootoutOrder(team, target))
 		{
 			continue;
 		}
 
-		Format(info, sizeof(info), "%d:%d", team, GetClientUserId(target));
+		Format(info, sizeof(info), "%d:+%d", team, GetClientUserId(target));
 		char name[MAX_NAME_LENGTH];
 		GetClientName(target, name, sizeof(name));
 		menu.AddItem(info, name);
+	}
+
+	for (int i = 0; i < gShootoutOrderCount[index]; i++)
+	{
+		int kicker = GetClientOfUserId(gShootoutOrder[index][i]);
+		Format(info, sizeof(info), "%d:-%d", team, gShootoutOrder[index][i]);
+		Format(text, sizeof(text), "%T", "Menu_Shootout_Order_Remove", client, i + 1, kicker);
+		menu.AddItem(info, text);
 	}
 
 	// No way out but picking: a closed menu comes back with !kickers.
@@ -639,20 +739,34 @@ public int MenuHandlerShootoutOrder(Menu menu, MenuAction action, int client, in
 		return 0;
 	}
 
+	// The menu may be older than the order: someone left, or another admin
+	// changed it. Whatever no longer fits is ignored and the menu comes back.
+	PruneShootoutOrder(team);
 	if (StrEqual(info[colon + 1], "auto"))
 	{
-		AutoCompleteShootoutOrder(team);
+		FillShootoutOrder(team);
+	}
+	else if (StrEqual(info[colon + 1], "confirm"))
+	{
+		if (IsShootoutOrderFull(team))
+		{
+			FinishShootoutOrder(team, false);
+		}
 	}
 	else
 	{
-		int kicker = GetClientOfUserId(StringToInt(info[colon + 1]));
-		if (IsShootoutEligible(kicker, team) && !IsInShootoutOrder(team, kicker))
+		int kicker = GetClientOfUserId(StringToInt(info[colon + 2]));
+		if (IsShootoutEligible(kicker, team))
 		{
-			AddShootoutKicker(team, kicker);
-		}
-		if (!gShootoutOrderDone[ShootoutIndex(team)] && gShootoutOrderCount[ShootoutIndex(team)] >= GetShootoutOrderTarget(team))
-		{
-			FinishShootoutOrder(team, false);
+			bool chosen = IsInShootoutOrder(team, kicker);
+			if (info[colon + 1] == '-' && chosen)
+			{
+				RemoveShootoutKicker(team, kicker);
+			}
+			else if (info[colon + 1] == '+' && !chosen && !IsShootoutOrderFull(team))
+			{
+				AddShootoutKicker(team, kicker);
+			}
 		}
 	}
 
@@ -708,8 +822,11 @@ void AddShootoutKicker(int team, int client)
 	PrintToChatAll("%t", "Shootout_Order_Pick", label, gShootoutOrderCount[index], client);
 }
 
-void AutoCompleteShootoutOrder(int team)
+// Fills in the rest of an order. Returns true if anyone was added.
+bool FillShootoutOrder(int team)
 {
+	PruneShootoutOrder(team);
+	bool added = false;
 	int index = ShootoutIndex(team);
 	int target = GetShootoutOrderTarget(team);
 	for (int client = 1; client <= MaxClients && gShootoutOrderCount[index] < target; client++)
@@ -718,9 +835,16 @@ void AutoCompleteShootoutOrder(int team)
 		{
 			gShootoutOrder[index][gShootoutOrderCount[index]] = GetClientUserId(client);
 			gShootoutOrderCount[index]++;
+			added = true;
 		}
 	}
-	FinishShootoutOrder(team, true);
+	return added;
+}
+
+void AutoCompleteShootoutOrder(int team)
+{
+	bool added = FillShootoutOrder(team);
+	FinishShootoutOrder(team, added);
 }
 
 // Fills in every order still open and starts the kicks.
@@ -893,13 +1017,14 @@ void ExtendShootoutOrder(int team)
 	}
 }
 
-// Everyone but the kicker and the defending goalkeeper waits frozen at the
-// waiting spot, spread apart, so nobody gets in the way of a kick.
+// Everyone but the kicker and the defending goalkeeper waits at the waiting
+// spot, between the walls, so nobody gets in the way of a kick.
 void ArrangeShootoutPlayers(int shooter, int goalkeeper)
 {
 	gShootoutFrozenShooter = 0;
 	float spot[3];
 	bool haveSpot = GetShootoutWaitSpot(spot);
+	BuildShootoutWalls();
 	for (int client = 1; client <= MaxClients; client++)
 	{
 		if (!IsClientInGame(client) || !IsPlayerAlive(client) || GetClientTeam(client) < TEAM_T)
@@ -914,22 +1039,206 @@ void ArrangeShootoutPlayers(int shooter, int goalkeeper)
 			continue;
 		}
 
-		if (gShootoutWaiting[client])
-		{
-			continue;
-		}
-
-		if (haveSpot)
+		float origin[3];
+		GetClientAbsOrigin(client, origin);
+		if (haveSpot && (!gShootoutWaiting[client] || (gShootoutWallsUp && !IsBetweenShootoutWalls(origin))))
 		{
 			TeleportToWaitingSlot(client, spot);
 		}
-		SetEntityMoveType(client, MOVETYPE_NONE);
-		gShootoutWaiting[client] = true;
+		ApplyShootoutWaitState(client);
 	}
+}
+
+// Puts up a wall across the pitch on each side of the waiting players, halfway
+// between the centre spot and where the kickers start. They stay up for the
+// whole shootout; a round restart removes them and the next kick rebuilds them.
+void BuildShootoutWalls()
+{
+	if (gShootoutWallsUp && EntRefToEntIndex(gShootoutWallRef[0]) != INVALID_ENT_REFERENCE
+		&& EntRefToEntIndex(gShootoutWallRef[1]) != INVALID_ENT_REFERENCE)
+	{
+		return;
+	}
+
+	RemoveShootoutWalls();
+	float wait[3];
+	if (!FindShootoutWallPlace() || !GetShootoutWaitSpot(wait) || !IsBetweenShootoutWalls(wait))
+	{
+		return;
+	}
+
+	for (int side = 0; side < 2; side++)
+	{
+		int wall = CreateShootoutWall(side == 0 ? -gShootoutWallOffset : gShootoutWallOffset);
+		if (wall == -1)
+		{
+			RemoveShootoutWalls();
+			return;
+		}
+		gShootoutWallRef[side] = EntIndexToEntRef(wall);
+		SetShootoutWallBeam(side);
+	}
+	gShootoutWallsUp = true;
+	gShootoutWallTimer = CreateTimer(SHOOTOUT_WALL_BEAM_INTERVAL, TimerShootoutWallBeams, _, TIMER_REPEAT | TIMER_FLAG_NO_MAPCHANGE);
+	TimerShootoutWallBeams(null);
+}
+
+bool FindShootoutWallPlace()
+{
+	if (!gBallStartPositionValid)
+	{
+		return false;
+	}
+
+	float reach = -1.0;
+	for (int team = TEAM_T; team <= TEAM_CT; team++)
+	{
+		float spot[3];
+		if (gPenaltySpotValid)
+		{
+			GetPenaltyKickSpot(team, gPenaltySpot, spot);
+		}
+		else if (!GetDefaultPenaltySpot(GetOppositeTeam(team), spot))
+		{
+			return false;
+		}
+
+		float x = FloatAbs(spot[0] - gBallStartPosition[0]);
+		float y = FloatAbs(spot[1] - gBallStartPosition[1]);
+		float distance = x >= y ? x : y;
+		if (reach < 0.0 || distance < reach)
+		{
+			reach = distance;
+			gShootoutWallAxis = x >= y ? 0 : 1;
+		}
+	}
+	gShootoutWallOffset = (reach - PENALTY_SHOOTER_DISTANCE) / 2.0;
+	return gShootoutWallOffset >= SHOOTOUT_WALL_MIN_OFFSET;
+}
+
+// Room for a whole player between the walls.
+bool IsBetweenShootoutWalls(const float point[3])
+{
+	float distance = FloatAbs(point[gShootoutWallAxis] - gBallStartPosition[gShootoutWallAxis]);
+	return distance <= gShootoutWallOffset - SHOOTOUT_WALL_HALF_THICKNESS - 16.0;
+}
+
+// An invisible box that stops players only. It is made solid after spawning, so
+// it has no physics object and the ball goes through it.
+int CreateShootoutWall(float offset)
+{
+	int wall = CreateEntityByName("prop_dynamic_override");
+	if (wall == -1)
+	{
+		return -1;
+	}
+
+	DispatchKeyValue(wall, "model", SHOOTOUT_WALL_MODEL);
+	DispatchKeyValue(wall, "solid", "0");
+	DispatchKeyValue(wall, "disableshadows", "1");
+	if (!DispatchSpawn(wall))
+	{
+		AcceptEntityInput(wall, "Kill");
+		return -1;
+	}
+	SetEntityRenderMode(wall, RENDER_NONE);
+
+	float mins[3];
+	float maxs[3];
+	mins[gShootoutWallAxis] = -SHOOTOUT_WALL_HALF_THICKNESS;
+	maxs[gShootoutWallAxis] = SHOOTOUT_WALL_HALF_THICKNESS;
+	mins[1 - gShootoutWallAxis] = -SHOOTOUT_WALL_HALF_WIDTH;
+	maxs[1 - gShootoutWallAxis] = SHOOTOUT_WALL_HALF_WIDTH;
+	mins[2] = -256.0;
+	maxs[2] = SHOOTOUT_WALL_HEIGHT;
+	SetEntPropVector(wall, Prop_Send, "m_vecMins", mins);
+	SetEntPropVector(wall, Prop_Send, "m_vecMaxs", maxs);
+	SetEntProp(wall, Prop_Send, "m_nSolidType", 2); // SOLID_BBOX
+	SetEntProp(wall, Prop_Send, "m_usSolidFlags", 0);
+	SetEntProp(wall, Prop_Send, "m_CollisionGroup", 0);
+
+	// Moving it after sizing it makes the engine take the new bounds.
+	float origin[3];
+	origin = gBallStartPosition;
+	origin[gShootoutWallAxis] += offset;
+	TeleportEntity(wall, origin, NULL_VECTOR, NULL_VECTOR);
+	return wall;
+}
+
+// Where a wall's line is drawn: across the pitch, up to whatever closes it.
+void SetShootoutWallBeam(int side)
+{
+	float middle[3];
+	middle = gBallStartPosition;
+	middle[gShootoutWallAxis] += side == 0 ? -gShootoutWallOffset : gShootoutWallOffset;
+	middle[2] += 24.0;
+	for (int end = 0; end < 2; end++)
+	{
+		float target[3];
+		target = middle;
+		target[1 - gShootoutWallAxis] += end == 0 ? -SHOOTOUT_WALL_HALF_WIDTH : SHOOTOUT_WALL_HALF_WIDTH;
+		Handle trace = TR_TraceRayFilterEx(middle, target, MASK_PLAYERSOLID_BRUSHONLY, RayType_EndPoint, TraceFilterFloor, 0);
+		if (TR_DidHit(trace))
+		{
+			TR_GetEndPosition(target, trace);
+		}
+		delete trace;
+		gShootoutWallBeam[side][end] = target;
+	}
+}
+
+public Action TimerShootoutWallBeams(Handle timer)
+{
+	if (gBeamSprite == -1)
+	{
+		return Plugin_Continue;
+	}
+
+	int color[4] = {255, 255, 255, 160};
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (!gShootoutWaiting[client] || !IsClientInGame(client) || IsFakeClient(client))
+		{
+			continue;
+		}
+		for (int side = 0; side < 2; side++)
+		{
+			TE_SetupBeamPoints(gShootoutWallBeam[side][0], gShootoutWallBeam[side][1], gBeamSprite, gHaloSprite, 0, 15, SHOOTOUT_WALL_BEAM_INTERVAL + 0.1, 4.0, 4.0, 1, 0.0, color, 0);
+			TE_SendToClient(client);
+		}
+	}
+	return Plugin_Continue;
+}
+
+void RemoveShootoutWalls()
+{
+	KillTimerSafe(gShootoutWallTimer);
+	gShootoutWallsUp = false;
+	for (int side = 0; side < 2; side++)
+	{
+		int wall = EntRefToEntIndex(gShootoutWallRef[side]);
+		if (wall != INVALID_ENT_REFERENCE)
+		{
+			AcceptEntityInput(wall, "Kill");
+		}
+		gShootoutWallRef[side] = INVALID_ENT_REFERENCE;
+	}
+}
+
+// The players waiting can move, but a ball coming back to them is not theirs.
+public Action HookBallTakeDamage(int ball, int &attacker, int &inflictor, float &damage, int &damagetype)
+{
+	if (gShootoutActive && !gShootoutChoosing && attacker > 0 && attacker <= MaxClients && gShootoutWaiting[attacker])
+	{
+		return Plugin_Handled;
+	}
+	return Plugin_Continue;
 }
 
 void ReleaseShootoutPlayers()
 {
+	RestorePenaltyStandIns();
+	RemoveShootoutWalls();
 	int frozen = GetClientOfUserId(gShootoutFrozenShooter);
 	gShootoutFrozenShooter = 0;
 	if (frozen > 0 && IsClientInGame(frozen) && IsPlayerAlive(frozen) && !gRedCard[frozen])
@@ -1021,7 +1330,7 @@ void TeleportToWaitingSlot(int client, const float center[3])
 			candidate[0] = center[0] + radius * Cosine(angle);
 			candidate[1] = center[1] + radius * Sine(angle);
 			candidate[2] = center[2];
-			if (FindStandingSpot(candidate, client, slot))
+			if ((!gShootoutWallsUp || IsBetweenShootoutWalls(candidate)) && FindStandingSpot(candidate, client, slot))
 			{
 				TeleportEntity(client, slot, NULL_VECTOR, still);
 				return;
@@ -1255,6 +1564,60 @@ void StartPenaltyKickClock()
 	}
 }
 
+// The shooter stands still until the whistle; the time to kick starts with it.
+void HoldPenaltyShooter(int shooter)
+{
+	KillPenaltyTimer();
+	float delay = gCvarPenaltyWhistleDelay.FloatValue;
+	if (delay <= 0.0)
+	{
+		BlowPenaltyWhistle();
+		return;
+	}
+
+	gPenaltyHeldShooter = GetClientUserId(shooter);
+	ApplyPlayerFreezeState(shooter);
+	gPenaltyWhistleTimer = CreateTimer(delay, TimerPenaltyWhistle, _, TIMER_FLAG_NO_MAPCHANGE);
+	PrintCenterText(shooter, "%t", "Penalty_Wait_Whistle");
+}
+
+bool IsPenaltyShooterHeld(int client)
+{
+	return gPenaltyHeldShooter != 0 && GetClientOfUserId(gPenaltyHeldShooter) == client;
+}
+
+// Every way a kick can end goes through KillPenaltyTimer, which calls this, so
+// nobody is left held.
+void ReleasePenaltyShooter()
+{
+	int shooter = GetClientOfUserId(gPenaltyHeldShooter);
+	gPenaltyHeldShooter = 0;
+	if (shooter > 0)
+	{
+		ApplyPlayerFreezeState(shooter);
+	}
+}
+
+public Action TimerPenaltyWhistle(Handle timer)
+{
+	gPenaltyWhistleTimer = null;
+	if (!gPenaltyActive || !gPenaltyWaitingForKick || !IsValidClient(gPenaltyShooter))
+	{
+		ReleasePenaltyShooter();
+		return Plugin_Stop;
+	}
+
+	BlowPenaltyWhistle();
+	return Plugin_Stop;
+}
+
+void BlowPenaltyWhistle()
+{
+	StartPenaltyKickClock();
+	PlayPenaltyWhistle();
+	PrintCenterText(gPenaltyShooter, "%t", "Penalty_Go");
+}
+
 // After the kick: the time for the ball to go in.
 void StartPenaltyResultClock()
 {
@@ -1273,7 +1636,6 @@ public Action TimerPenaltyWarning(Handle timer)
 	}
 
 	int seconds = RoundToCeil(gPenaltyDeadline - GetGameTime());
-	PlayPenaltyWhistle();
 	PrintCenterText(gPenaltyShooter, "%t", "Penalty_Hurry", seconds);
 	PrintToChat(gPenaltyShooter, "%t", "Penalty_Hurry", seconds);
 	return Plugin_Stop;
@@ -1284,7 +1646,7 @@ public Action TimerPenaltyWarning(Handle timer)
 // moving forward.
 void CheckPenaltyFake(int client)
 {
-	if (client != gPenaltyShooter || !gPenaltyActive || !gPenaltyWaitingForKick)
+	if (client != gPenaltyShooter || !gPenaltyActive || !gPenaltyWaitingForKick || gPenaltyHeldShooter != 0)
 	{
 		return;
 	}
@@ -1437,7 +1799,8 @@ void FinishShootout()
 
 	ReleaseShootoutPlayers();
 	gShootoutWinner = winner;
-	gShootoutBoardUntil = GetGameTime() + SHOOTOUT_BOARD_TIME;
+	gShootoutBoardHeld = true;
+	gFinalResultUntil = GetGameTime() + FINAL_RESULT_MIN_TIME;
 	gShootoutActive = false;
 	gShootoutChoosing = false;
 	gShootoutStarting = false;
@@ -1445,21 +1808,9 @@ void FinishShootout()
 	KillTimerSafe(gShootoutTimer);
 	KillTimerSafe(gShootoutReminderTimer);
 	KillTimerSafe(gShootoutOrderTimer);
-	// The last ball may still roll into a goal: goals stay harmless until a
-	// fresh round puts it back in the middle.
-	gPenaltyGoalHoldUntil = GetGameTime() + SHOOTOUT_END_HOLD_TIME;
-	KillTimerSafe(gShootoutRestartTimer);
-	gShootoutRestartTimer = CreateTimer(SHOOTOUT_RESTART_DELAY, TimerShootoutRestart, _, TIMER_FLAG_NO_MAPCHANGE);
-}
-
-public Action TimerShootoutRestart(Handle timer)
-{
-	gShootoutRestartTimer = null;
-	if (!gMatchLive && !gShootoutActive && !gPenaltyActive)
-	{
-		ServerCommand("mp_restartgame 1");
-	}
-	return Plugin_Stop;
+	// The round goes on with the board up until it ends by itself. The last ball
+	// may still roll into a goal, which stays harmless for the first seconds.
+	gPenaltyGoalHoldUntil = gFinalResultUntil;
 }
 
 void CancelShootout(int admin)
@@ -1492,7 +1843,7 @@ void EndShootoutState()
 	KillTimerSafe(gShootoutTimer);
 	KillTimerSafe(gShootoutReminderTimer);
 	KillTimerSafe(gShootoutOrderTimer);
-	KillTimerSafe(gShootoutRestartTimer);
+	KillTimerSafe(gFinalResultTimer);
 	gShootoutActive = false;
 	gShootoutChoosing = false;
 	gShootoutStarting = false;
@@ -1504,7 +1855,7 @@ void EndShootoutState()
 	gShootoutTakenT = 0;
 	gShootoutNextTeam = 0;
 	gShootoutWinner = 0;
-	gShootoutBoardUntil = 0.0;
+	gShootoutBoardHeld = false;
 	gPenaltyGoalHoldUntil = 0.0;
 	for (int index = 0; index < 2; index++)
 	{
@@ -1744,7 +2095,7 @@ void DrawSpotMark(int client, const float point[3], float halfSize, const int co
 
 bool IsShootoutBoardVisible()
 {
-	return gShootoutActive || GetGameTime() < gShootoutBoardUntil;
+	return gShootoutActive || gShootoutBoardHeld;
 }
 
 // The HUD during a shootout: the score, each team's kicks (O goal, X miss,
@@ -1774,7 +2125,9 @@ void FormatShootoutBoard(int client, char[] buffer, int maxlen)
 		strcopy(team, sizeof(team), gPenaltyTeam == TEAM_CT ? "CT" : "T");
 		if (gPenaltyWaitingForKick)
 		{
-			int seconds = RoundToCeil(gPenaltyDeadline - GetGameTime());
+			// The clock stands at the full time until the whistle.
+			float left = gPenaltyHeldShooter != 0 ? gCvarPenaltyShotTime.FloatValue : gPenaltyDeadline - GetGameTime();
+			int seconds = RoundToCeil(left);
 			Format(status, sizeof(status), "%T", "Hud_Shootout_Kick", client, gPenaltyShooter, team, seconds > 0 ? seconds : 0);
 		}
 		else

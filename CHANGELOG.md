@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.3.0
+
+### Draft
+- A drafted player who disconnects during the match can come back to their team. Before, they lost their place and could only join as a replacement (`sm_soccer_live_replacement_slots`), which is off by default.
+
+### Ranking
+- Points earned in goal are now ranked apart from points earned playing, by the position each player has when earning them. The man of the match bonus goes to the position held for most of the match.
+- `!top` has a top 10 for best players, best goalkeepers, top scorers, assists and saves, and for matches also clean sheets, man of the match and matches won. Picking a player shows all their stats, and anyone outside the top 10 sees their own place.
+- `!rank` shows the place as player and as goalkeeper.
+- Clean sheets and matches won are new and count from this version on. An existing database is updated by itself, in SQLite and MySQL, and keeps everything; its points count as player points.
+- A save taken back because the ball went in is now always taken from the ranking it was added to.
+- A player put in goal only for a penalty goes back to their position afterwards.
+
+### Match end
+- The round is no longer restarted as soon as a match or a shootout ends. The final result stays on the HUD and the scoreboard until the round ends by itself, by a goal or the round clock, and for at least 15 seconds. A tie that goes to a shootout still restarts the round before it.
+
+### Points
+- Only shots count as saves: the ball must be going into the goal at `sm_soccer_save_min_speed` (350) units per second or more. A slow or wide ball picked up in the goalkeeper area is a normal interception.
+- A save is worth 5 points in all (`soccer_mod_ranking_points_save`). Before, the interception and hit points came on top, 9 in all.
+
+### Penalties
+- The kicker is held still until the whistle, 5 seconds after being placed (`sm_soccer_penalty_whistle_delay`), and the time to kick starts with it. A ball touched before the whistle goes back on the spot.
+- 10 seconds to take a penalty, counted from the whistle, instead of 12 (`sm_soccer_penalty_shot_time`). With 5 seconds left (`sm_soccer_penalty_warning_time`) the kicker gets the on-screen message only; the whistle no longer blows there.
+- The players waiting during a shootout can move around the middle of the pitch, between two walls that keep them away from the kicks. The walls stop players only, not the ball, and a line marks each one. A waiting player cannot hit the ball. Where the walls do not fit, the players wait frozen as before.
+- A kicker picked by mistake can be taken off the order from the same menu, and an order only counts once the captain confirms it. When the time to choose runs out it is taken as it stands, with the rest filled in.
+- A player who leaves or changes team while the orders are being set gives up their place, so another can be picked.
+
+Compiled with SourcePawn 1.12.0.7265, no warnings.
+Plugin SHA256: `5776AB6F04E9BEA2FCD60A24BA7E928D88188DA47F0764D7F53930CD246C16EA`
+
 ## 1.2.1
 
 ### Penalties

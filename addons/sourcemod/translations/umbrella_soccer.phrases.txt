@@ -2790,18 +2790,302 @@
         "jp"    "Top 10 - {1}"
     }
 
-    "Menu_Top_Line"
+    "Top_Players"
     {
-        "#format"   "{1:d},{2:s},{3:d},{4:d},{5:d},{6:d}"
-        "en"    "{1}. {2} - {3} pts ({4} G, {5} A, {6} S)"
-        "es"    "{1}. {2} - {3} pts ({4} G, {5} A, {6} At)"
-        "pt"    "{1}. {2} - {3} pts ({4} G, {5} A, {6} D)"
-        "fr"    "{1}. {2} - {3} pts ({4} B, {5} PD, {6} A)"
-        "de"    "{1}. {2} - {3} Pkt ({4} T, {5} V, {6} P)"
-        "ru"    "{1}. {2} - {3} очк. ({4} Г, {5} П, {6} С)"
-        "chi"   "{1}. {2} - {3} 分（进球 {4}，助攻 {5}，扑救 {6}）"
-        "it"    "{1}. {2} - {3} pt ({4} G, {5} A, {6} S)"
-        "jp"    "{1}. {2} - {3} pts ({4} G, {5} A, {6} S)"
+        "en"    "Best players"
+        "es"    "Mejores jugadores"
+        "pt"    "Melhores jogadores"
+        "fr"    "Meilleurs joueurs"
+        "de"    "Beste Spieler"
+        "ru"    "Лучшие игроки"
+        "chi"   "最佳球员"
+        "it"    "Migliori giocatori"
+        "jp"    "ベストプレイヤー"
+    }
+
+    "Top_Keepers"
+    {
+        "en"    "Best goalkeepers"
+        "es"    "Mejores arqueros"
+        "pt"    "Melhores goleiros"
+        "fr"    "Meilleurs gardiens"
+        "de"    "Beste Torhueter"
+        "ru"    "Лучшие вратари"
+        "chi"   "最佳门将"
+        "it"    "Migliori portieri"
+        "jp"    "ベストGK"
+    }
+
+    "Top_Goals"
+    {
+        "en"    "Top scorers"
+        "es"    "Goleadores"
+        "pt"    "Artilheiros"
+        "fr"    "Buteurs"
+        "de"    "Torschuetzen"
+        "ru"    "Бомбардиры"
+        "chi"   "射手榜"
+        "it"    "Marcatori"
+        "jp"    "得点王"
+    }
+
+    "Top_Assists"
+    {
+        "en"    "Assists"
+        "es"    "Asistencias"
+        "pt"    "Assistencias"
+        "fr"    "Passes decisives"
+        "de"    "Vorlagen"
+        "ru"    "Передачи"
+        "chi"   "助攻榜"
+        "it"    "Assist"
+        "jp"    "アシスト"
+    }
+
+    "Top_Saves"
+    {
+        "en"    "Saves"
+        "es"    "Atajadas"
+        "pt"    "Defesas"
+        "fr"    "Arrets"
+        "de"    "Paraden"
+        "ru"    "Сейвы"
+        "chi"   "扑救榜"
+        "it"    "Parate"
+        "jp"    "セーブ"
+    }
+
+    "Top_CleanSheets"
+    {
+        "en"    "Clean sheets"
+        "es"    "Vallas invictas"
+        "pt"    "Jogos sem sofrer gol"
+        "fr"    "Clean sheets"
+        "de"    "Zu-Null-Spiele"
+        "ru"    "Сухие матчи"
+        "chi"   "零封榜"
+        "it"    "Porte inviolate"
+        "jp"    "クリーンシート"
+    }
+
+    "Top_Mvps"
+    {
+        "en"    "Man of the match"
+        "es"    "Figura del partido"
+        "pt"    "Melhor em campo"
+        "fr"    "Homme du match"
+        "de"    "Spieler des Spiels"
+        "ru"    "Лучший игрок матча"
+        "chi"   "全场最佳"
+        "it"    "Migliore in campo"
+        "jp"    "マンオブザマッチ"
+    }
+
+    "Top_Wins"
+    {
+        "en"    "Matches won"
+        "es"    "Partidos ganados"
+        "pt"    "Partidas vencidas"
+        "fr"    "Matchs gagnes"
+        "de"    "Gewonnene Spiele"
+        "ru"    "Победы"
+        "chi"   "胜场榜"
+        "it"    "Partite vinte"
+        "jp"    "勝利数"
+    }
+
+    "Menu_Top_You"
+    {
+        "#format"   "{1:d},{2:d}"
+        "en"    "You: #{1} - {2}"
+        "es"    "Vos: #{1} - {2}"
+        "pt"    "Voce: #{1} - {2}"
+        "fr"    "Toi : #{1} - {2}"
+        "de"    "Du: #{1} - {2}"
+        "ru"    "Ты: #{1} - {2}"
+        "chi"   "你：第 {1} 名 - {2}"
+        "it"    "Tu: #{1} - {2}"
+        "jp"    "あなた: #{1} - {2}"
+    }
+
+    "Menu_Top_Line_Average"
+    {
+        "#format"   "{1:d},{2:s},{3:d},{4:s}"
+        "en"    "#{1} {2} - {3} ({4} per match)"
+        "es"    "#{1} {2} - {3} ({4} por partido)"
+        "pt"    "#{1} {2} - {3} ({4} por jogo)"
+        "fr"    "#{1} {2} - {3} ({4} par match)"
+        "de"    "#{1} {2} - {3} ({4} pro Spiel)"
+        "ru"    "#{1} {2} - {3} ({4} за матч)"
+        "chi"   "#{1} {2} - {3}（场均 {4}）"
+        "it"    "#{1} {2} - {3} ({4} a partita)"
+        "jp"    "#{1} {2} - {3} (1試合{4})"
+    }
+
+    "Rank_Card_Player"
+    {
+        "#format"   "{1:d},{2:d},{3:d}"
+        "en"    "Player: #{1} of {2} - {3} pts"
+        "es"    "Jugador: #{1} de {2} - {3} pts"
+        "pt"    "Jogador: #{1} de {2} - {3} pts"
+        "fr"    "Joueur : #{1} sur {2} - {3} pts"
+        "de"    "Spieler: #{1} von {2} - {3} Pkt"
+        "ru"    "Игрок: #{1} из {2} - {3} очк."
+        "chi"   "球员：第 {1}/{2} 名 - {3} 分"
+        "it"    "Giocatore: #{1} su {2} - {3} pt"
+        "jp"    "プレイヤー: {2}人中 #{1} - {3} pts"
+    }
+
+    "Rank_Card_Keeper"
+    {
+        "#format"   "{1:d},{2:d},{3:d}"
+        "en"    "Goalkeeper: #{1} of {2} - {3} pts"
+        "es"    "Arquero: #{1} de {2} - {3} pts"
+        "pt"    "Goleiro: #{1} de {2} - {3} pts"
+        "fr"    "Gardien : #{1} sur {2} - {3} pts"
+        "de"    "Torhueter: #{1} von {2} - {3} Pkt"
+        "ru"    "Вратарь: #{1} из {2} - {3} очк."
+        "chi"   "门将：第 {1}/{2} 名 - {3} 分"
+        "it"    "Portiere: #{1} su {2} - {3} pt"
+        "jp"    "GK: {2}人中 #{1} - {3} pts"
+    }
+
+    "Rank_Card_Matches"
+    {
+        "#format"   "{1:d},{2:d}"
+        "en"    "Matches: {1} | Won: {2}"
+        "es"    "Partidos: {1} | Ganados: {2}"
+        "pt"    "Partidas: {1} | Vencidas: {2}"
+        "fr"    "Matchs : {1} | Gagnes : {2}"
+        "de"    "Spiele: {1} | Gewonnen: {2}"
+        "ru"    "Матчи: {1} | Победы: {2}"
+        "chi"   "比赛：{1} | 胜场：{2}"
+        "it"    "Partite: {1} | Vinte: {2}"
+        "jp"    "試合: {1} | 勝利: {2}"
+    }
+
+    "Rank_Card_Goals"
+    {
+        "#format"   "{1:d},{2:d}"
+        "en"    "Goals: {1} | Assists: {2}"
+        "es"    "Goles: {1} | Asistencias: {2}"
+        "pt"    "Gols: {1} | Assistencias: {2}"
+        "fr"    "Buts : {1} | Passes decisives : {2}"
+        "de"    "Tore: {1} | Vorlagen: {2}"
+        "ru"    "Голы: {1} | Передачи: {2}"
+        "chi"   "进球：{1} | 助攻：{2}"
+        "it"    "Gol: {1} | Assist: {2}"
+        "jp"    "ゴール: {1} | アシスト: {2}"
+    }
+
+    "Rank_Card_Saves"
+    {
+        "#format"   "{1:d},{2:d}"
+        "en"    "Saves: {1} | Clean sheets: {2}"
+        "es"    "Atajadas: {1} | Vallas invictas: {2}"
+        "pt"    "Defesas: {1} | Sem sofrer gol: {2}"
+        "fr"    "Arrets : {1} | Clean sheets : {2}"
+        "de"    "Paraden: {1} | Zu null: {2}"
+        "ru"    "Сейвы: {1} | Сухие матчи: {2}"
+        "chi"   "扑救：{1} | 零封：{2}"
+        "it"    "Parate: {1} | Porte inviolate: {2}"
+        "jp"    "セーブ: {1} | クリーンシート: {2}"
+    }
+
+    "Rank_Card_Mvps"
+    {
+        "#format"   "{1:d},{2:d}"
+        "en"    "Man of the match: {1} | Own goals: {2}"
+        "es"    "Figura: {1} | Goles en contra: {2}"
+        "pt"    "Melhor em campo: {1} | Gols contra: {2}"
+        "fr"    "Homme du match : {1} | CSC : {2}"
+        "de"    "Spieler des Spiels: {1} | Eigentore: {2}"
+        "ru"    "Лучший в матче: {1} | Автоголы: {2}"
+        "chi"   "全场最佳：{1} | 乌龙球：{2}"
+        "it"    "Migliore in campo: {1} | Autogol: {2}"
+        "jp"    "MOM: {1} | オウンゴール: {2}"
+    }
+
+    "Rank_Card_Saves_Public"
+    {
+        "#format"   "{1:d},{2:d}"
+        "en"    "Saves: {1} | Own goals: {2}"
+        "es"    "Atajadas: {1} | Goles en contra: {2}"
+        "pt"    "Defesas: {1} | Gols contra: {2}"
+        "fr"    "Arrets : {1} | CSC : {2}"
+        "de"    "Paraden: {1} | Eigentore: {2}"
+        "ru"    "Сейвы: {1} | Автоголы: {2}"
+        "chi"   "扑救：{1} | 乌龙球：{2}"
+        "it"    "Parate: {1} | Autogol: {2}"
+        "jp"    "セーブ: {1} | オウンゴール: {2}"
+    }
+
+    "Rank_Card_Back"
+    {
+        "en"    "Back"
+        "es"    "Volver"
+        "pt"    "Voltar"
+        "fr"    "Retour"
+        "de"    "Zurueck"
+        "ru"    "Назад"
+        "chi"   "返回"
+        "it"    "Indietro"
+        "jp"    "戻る"
+    }
+
+    "Rank_Card_Close"
+    {
+        "en"    "Close"
+        "es"    "Cerrar"
+        "pt"    "Fechar"
+        "fr"    "Fermer"
+        "de"    "Schliessen"
+        "ru"    "Закрыть"
+        "chi"   "关闭"
+        "it"    "Chiudi"
+        "jp"    "閉じる"
+    }
+
+    "Ranking_Line_Player"
+    {
+        "#format"   "{1:s},{2:d},{3:d},{4:d}"
+        "en"    "Ranking {1}: player #{2} of {3} - {4} pts."
+        "es"    "Ranking {1}: jugador #{2} de {3} - {4} pts."
+        "pt"    "Ranking {1}: jogador #{2} de {3} - {4} pts."
+        "fr"    "Classement {1} : joueur #{2} sur {3} - {4} pts."
+        "de"    "Rangliste {1}: Spieler #{2} von {3} - {4} Pkt."
+        "ru"    "Рейтинг {1}: игрок #{2} из {3} - {4} очк."
+        "chi"   "排名 {1}：球员第 {2} 名，共 {3} 人 - {4} 分。"
+        "it"    "Classifica {1}: giocatore #{2} su {3} - {4} pt."
+        "jp"    "ランキング {1}: プレイヤー {3}人中 #{2} - {4} pts。"
+    }
+
+    "Ranking_Line_Keeper"
+    {
+        "#format"   "{1:s},{2:d},{3:d},{4:d}"
+        "en"    "Ranking {1}: goalkeeper #{2} of {3} - {4} pts."
+        "es"    "Ranking {1}: arquero #{2} de {3} - {4} pts."
+        "pt"    "Ranking {1}: goleiro #{2} de {3} - {4} pts."
+        "fr"    "Classement {1} : gardien #{2} sur {3} - {4} pts."
+        "de"    "Rangliste {1}: Torhueter #{2} von {3} - {4} Pkt."
+        "ru"    "Рейтинг {1}: вратарь #{2} из {3} - {4} очк."
+        "chi"   "排名 {1}：门将第 {2} 名，共 {3} 人 - {4} 分。"
+        "it"    "Classifica {1}: portiere #{2} su {3} - {4} pt."
+        "jp"    "ランキング {1}: GK {3}人中 #{2} - {4} pts。"
+    }
+
+    "Ranking_Line_Stats"
+    {
+        "#format"   "{1:s},{2:d},{3:d},{4:d}"
+        "en"    "Ranking {1}: {2} goals, {3} assists, {4} saves."
+        "es"    "Ranking {1}: {2} goles, {3} asistencias, {4} atajadas."
+        "pt"    "Ranking {1}: {2} gols, {3} assistencias, {4} defesas."
+        "fr"    "Classement {1} : {2} buts, {3} passes decisives, {4} arrets."
+        "de"    "Rangliste {1}: {2} Tore, {3} Vorlagen, {4} Paraden."
+        "ru"    "Рейтинг {1}: голов: {2}, передач: {3}, сейвов: {4}."
+        "chi"   "排名 {1}：进球 {2}，助攻 {3}，扑救 {4}。"
+        "it"    "Classifica {1}: {2} gol, {3} assist, {4} parate."
+        "jp"    "ランキング {1}: ゴール{2}、アシスト{3}、セーブ{4}。"
     }
 
     "Ranking_Scope_Match"
@@ -2855,20 +3139,6 @@
         "chi"   "排名 {1}：暂无数据。"
         "it"    "Classifica {1}: ancora nessuna statistica."
         "jp"    "ランキング {1}: まだ記録がない。"
-    }
-
-    "Ranking_Line"
-    {
-        "#format"   "{1:s},{2:d},{3:d},{4:d},{5:d},{6:d},{7:d}"
-        "en"    "Ranking {1}: #{2} of {3} - {4} pts, {5} goals, {6} assists, {7} saves."
-        "es"    "Ranking {1}: #{2} de {3} - {4} pts, {5} goles, {6} asistencias, {7} salvadas."
-        "pt"    "Ranking {1}: #{2} de {3} - {4} pts, {5} gols, {6} assistencias, {7} salvamentos."
-        "fr"    "Classement {1} : #{2} sur {3} - {4} pts, {5} buts, {6} passes decisives, {7} sauvetages."
-        "de"    "Ranking {1}: #{2} von {3} - {4} Pkt, {5} Tore, {6} Vorlagen, {7} Rettungstaten."
-        "ru"    "Рейтинг {1}: #{2} из {3} - {4} очк., голов: {5}, передач: {6}, сейвов: {7}."
-        "chi"   "排名 {1}：第 {2} 名，共 {3} 人 - {4} 分，进球 {5}，助攻 {6}，扑救 {7}。"
-        "it"    "Classifica {1}: #{2} su {3} - {4} pt, {5} gol, {6} assist, {7} salvataggi."
-        "jp"    "ランキング {1}: {3}人中 #{2} - {4} pts、ゴール{5}、アシスト{6}、セーブ{7}。"
     }
 
     "Menu_TrainingCannon_Rate"
@@ -3498,6 +3768,75 @@
         "jp"    "残りを自動で埋める"
     }
 
+    "Menu_Shootout_Order_Full_Title"
+    {
+        "#format"   "{1:s}"
+        "en"    "Penalties - {1} kickers\nConfirm the order, or pick a kicker to remove"
+        "es"    "Penales - pateadores de {1}\nConfirma el orden, o elegi un pateador para quitarlo"
+        "pt"    "Penaltis - batedores do {1}\nConfirme a ordem, ou escolha um batedor para tirar"
+        "fr"    "Penalties - tireurs {1}\nConfirme l'ordre, ou choisis un tireur a retirer"
+        "de"    "Elfmeter - {1}-Schuetzen\nReihenfolge bestaetigen oder einen Schuetzen entfernen"
+        "ru"    "Пенальти - бьющие {1}\nПодтверди порядок или выбери, кого убрать"
+        "chi"   "点球 - {1} 主罚球员\n确认顺序，或选择要移除的球员"
+        "it"    "Rigori - tiratori {1}\nConferma l'ordine, o scegli un tiratore da togliere"
+        "jp"    "PK - {1}のキッカー\n順番を確定、または外すキッカーを選択"
+    }
+
+    "Menu_Shootout_Order_Confirm"
+    {
+        "en"    "Confirm the order"
+        "es"    "Confirmar el orden"
+        "pt"    "Confirmar a ordem"
+        "fr"    "Confirmer l'ordre"
+        "de"    "Reihenfolge bestaetigen"
+        "ru"    "Подтвердить порядок"
+        "chi"   "确认顺序"
+        "it"    "Conferma l'ordine"
+        "jp"    "順番を確定"
+    }
+
+    "Menu_Shootout_Order_Remove"
+    {
+        "#format"   "{1:d},{2:N}"
+        "en"    "Remove #{1}: {2}"
+        "es"    "Quitar #{1}: {2}"
+        "pt"    "Tirar #{1}: {2}"
+        "fr"    "Retirer #{1} : {2}"
+        "de"    "Entfernen #{1}: {2}"
+        "ru"    "Убрать #{1}: {2}"
+        "chi"   "移除 #{1}：{2}"
+        "it"    "Togli #{1}: {2}"
+        "jp"    "外す #{1}: {2}"
+    }
+
+    "Shootout_Order_Removed"
+    {
+        "#format"   "{1:s},{2:N}"
+        "en"    "Penalties {1}: {2} is off the order."
+        "es"    "Penales {1}: {2} sale del orden."
+        "pt"    "Penaltis {1}: {2} saiu da ordem."
+        "fr"    "Penalties {1} : {2} est retire de l'ordre."
+        "de"    "Elfmeter {1}: {2} ist aus der Reihenfolge entfernt."
+        "ru"    "Пенальти {1}: {2} убран из порядка."
+        "chi"   "点球 {1}：{2} 已从顺序中移除。"
+        "it"    "Rigori {1}: {2} è fuori dall'ordine."
+        "jp"    "PK {1}: {2}を順番から外した。"
+    }
+
+    "Shootout_Order_Confirm_Prompt"
+    {
+        "#format"   "{1:s}"
+        "en"    "Penalties: the {1} order is complete: confirm it from the menu. If you closed it, type !kickers."
+        "es"    "Penales: el orden de {1} esta completo: confirmalo en el menu. Si lo cerraste, escribi !kickers."
+        "pt"    "Penaltis: a ordem do {1} esta completa: confirme no menu. Se fechou o menu, digite !kickers."
+        "fr"    "Penalties : l'ordre des tireurs {1} est complet : confirme-le dans le menu. Si tu l'as ferme, tape !kickers."
+        "de"    "Elfmeter: die Reihenfolge der {1}-Schuetzen ist vollstaendig: bestaetige sie im Menue. Falls du es geschlossen hast, schreibe !kickers."
+        "ru"    "Пенальти: порядок бьющих {1} заполнен: подтверди его в меню. Если меню закрыто, напиши !kickers."
+        "chi"   "点球：{1} 的主罚顺序已排满：请在菜单中确认。如果关闭了菜单，请输入 !kickers。"
+        "it"    "Rigori: l'ordine di {1} è completo: confermalo dal menu. Se l'hai chiuso, scrivi !kickers."
+        "jp"    "PK: {1}の順番が揃った。メニューで確定。閉じた場合は!kickersと入力。"
+    }
+
     "Shootout_Setup_Start"
     {
         "#format"   "{1:d}"
@@ -3729,6 +4068,32 @@
         "chi"   "快射门！还剩 {1} 秒"
         "it"    "Tira! Mancano {1} secondi"
         "jp"    "早く蹴って！残り{1}秒"
+    }
+
+    "Penalty_Wait_Whistle"
+    {
+        "en"    "Wait for the whistle"
+        "es"    "Espera el silbato"
+        "pt"    "Espere o apito"
+        "fr"    "Attendez le coup de sifflet"
+        "de"    "Warte auf den Pfiff"
+        "ru"    "Ждите свистка"
+        "chi"   "等待哨声"
+        "it"    "Aspetta il fischio"
+        "jp"    "ホイッスルを待て"
+    }
+
+    "Penalty_Go"
+    {
+        "en"    "Kick it!"
+        "es"    "Pateala!"
+        "pt"    "Chute!"
+        "fr"    "Tirez !"
+        "de"    "Schiess!"
+        "ru"    "Бей!"
+        "chi"   "射门！"
+        "it"    "Tira!"
+        "jp"    "蹴れ！"
     }
 
     "Penalty_WaitSpot_Set"

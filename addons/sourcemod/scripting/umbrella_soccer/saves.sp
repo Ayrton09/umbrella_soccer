@@ -3,8 +3,9 @@
 // Each goal has a goalkeeper area: a box in front of it, stored per map in
 // configs/umbrella_soccer_gk_areas.cfg and marked in game from the admin menu.
 // A player, goalkeeper or defender, who touches the ball inside their own area
-// right after an opponent touched it makes a save, counted and announced on
-// that touch. If the ball still goes into their goal before anyone else touches
+// after an opponent's shot makes a save, counted and announced on that touch. A
+// shot is a ball fast enough and heading between the posts; any other ball won
+// in the area is a normal interception. If the ball still goes into their goal before anyone else touches
 // it, the save is quietly taken back and the goal goes to the opponent who shot.
 
 #define GK_AREA_T 0
@@ -13,9 +14,18 @@
 #define GK_AREA_HEIGHT 256.0
 #define GK_AREA_BEHIND 48.0
 #define GK_AREA_BEAM_TIME 10.0
+// How far ahead a shot is followed, and how long after it was last seen on its
+// way to the goal (blocked by the body, off a post) stopping it is still a save.
+#define SHOT_LOOKAHEAD 1.5
+#define SHOT_MEMORY 1.0
+// The ball may cross the line this far outside the posts or over the bar.
+#define SHOT_MARGIN 24.0
+// Faster than any kick: the ball was teleported.
+#define SHOT_MAX_SPEED 5000.0
 
 ConVar gCvarSaves;
 ConVar gCvarRankingPointsSave;
+ConVar gCvarSaveMinSpeed;
 ConVar gCvarGkAreaWidth;
 ConVar gCvarGkAreaDepth;
 
@@ -24,18 +34,37 @@ float gGkAreaMin[2][3];
 float gGkAreaMax[2][3];
 bool gGkAreaValid[2];
 
+// The mouth of the goal each team defends, by area index: the axis of the pitch
+// it faces, where the goal line is on it, and the opening.
+bool gGoalMouthValid[2];
+int gGoalMouthAxis[2];
+float gGoalMouthLine[2];
+float gGoalMouthCenter[2];
+float gGoalMouthHalfWidth[2];
+float gGoalMouthTop[2];
+
+// The ball on the previous frame, and when the last touch was last seen as a shot.
+int gShotBallRef = INVALID_ENT_REFERENCE;
+float gShotBallOrigin[3];
+float gShotBallTime;
+float gShotSeenTime;
+
 // The goalkeeper whose save nobody else has touched since, the team whose
 // goal it was, and who shot.
 int gLastSaver;
 int gLastSaveTeam;
 int gLastSaveShooter;
+// Where that save was counted, to take it back from the same place.
+int gLastSaveScope;
+bool gLastSaveAsKeeper;
 int gBeamSprite = -1;
 int gHaloSprite = -1;
 
 void SavesOnPluginStart()
 {
-	gCvarSaves = CreateConVar("sm_soccer_saves", "1", "Count saves: touching the ball inside your own goalkeeper area right after an opponent.", FCVAR_NOTIFY, true, 0.0, true, 1.0);
-	gCvarRankingPointsSave = CreateConVar("soccer_mod_ranking_points_save", "5", "Points received for a save, on top of the interception and hit points of that touch. Original default: 10.", FCVAR_NOTIFY, true, -100.0, true, 100.0);
+	gCvarSaves = CreateConVar("sm_soccer_saves", "1", "Count saves: touching the ball inside your own goalkeeper area on a shot by an opponent.", FCVAR_NOTIFY, true, 0.0, true, 1.0);
+	gCvarRankingPointsSave = CreateConVar("soccer_mod_ranking_points_save", "5", "Points received for a save, instead of the interception and hit points of that touch. Original default: 10.", FCVAR_NOTIFY, true, -100.0, true, 100.0);
+	gCvarSaveMinSpeed = CreateConVar("sm_soccer_save_min_speed", "350", "Speed in units per second an opponent's ball needs, heading into the goal, for stopping it to count as a save.", FCVAR_NOTIFY, true, 0.0, true, 5000.0);
 	gCvarGkAreaWidth = CreateConVar("sm_soccer_gk_area_width", "640", "Width of a goalkeeper area marked from the admin menu, in units, centred on the goal.", FCVAR_NONE, true, 64.0, true, 4096.0);
 	gCvarGkAreaDepth = CreateConVar("sm_soccer_gk_area_depth", "224", "Depth of a goalkeeper area marked from the admin menu, in units, from the goal line towards the pitch.", FCVAR_NONE, true, 64.0, true, 4096.0);
 	BuildPath(Path_SM, gGkAreasPath, sizeof(gGkAreasPath), "configs/umbrella_soccer_gk_areas.cfg");
@@ -44,6 +73,9 @@ void SavesOnPluginStart()
 void SavesOnMapStart()
 {
 	ClearLastSave();
+	ClearShot();
+	gGoalMouthValid[GK_AREA_T] = false;
+	gGoalMouthValid[GK_AREA_CT] = false;
 	gBeamSprite = PrecacheModel("sprites/laser.vmt", true);
 	gHaloSprite = PrecacheModel("sprites/halo01.vmt", true);
 	LoadGoalkeeperAreas();
@@ -62,6 +94,7 @@ void SavesOnConfigsExecuted()
 void SavesOnRoundStart()
 {
 	ClearLastSave();
+	ClearShot();
 }
 
 void SavesOnClientDisconnect(int client)
@@ -82,6 +115,145 @@ void ClearLastSave()
 	gLastSaver = 0;
 	gLastSaveTeam = 0;
 	gLastSaveShooter = 0;
+}
+
+void ClearShot()
+{
+	gShotBallRef = INVALID_ENT_REFERENCE;
+	gShotSeenTime = 0.0;
+}
+
+// Finds both goal mouths: from the map's goal triggers, or without them from
+// the goalkeeper areas. A mouth already known is kept if its trigger is gone.
+void SavesCacheGoals()
+{
+	for (int area = 0; area < 2; area++)
+	{
+		if (!CacheGoalFromTrigger(area) && !gGoalMouthValid[area])
+		{
+			CacheGoalFromArea(area);
+		}
+	}
+}
+
+bool CacheGoalFromTrigger(int area)
+{
+	int team = area == GK_AREA_CT ? TEAM_CT : TEAM_T;
+	int entity = -1;
+	while ((entity = FindEntityByClassname(entity, "trigger_once")) != -1)
+	{
+		if (!IsBallGoalTrigger(entity) || GetGoalTriggerTeam(entity) != team)
+		{
+			continue;
+		}
+
+		float center[3];
+		float mins[3];
+		float maxs[3];
+		GetGoalTriggerCenter(entity, center);
+		GetEntPropVector(entity, Prop_Send, "m_vecMins", mins);
+		GetEntPropVector(entity, Prop_Send, "m_vecMaxs", maxs);
+		int widthAxis = SetGoalMouth(area, center);
+		gGoalMouthHalfWidth[area] = (maxs[widthAxis] - mins[widthAxis]) / 2.0;
+		gGoalMouthTop[area] = center[2] + (maxs[2] - mins[2]) / 2.0;
+		return true;
+	}
+	return false;
+}
+
+void CacheGoalFromArea(int area)
+{
+	float point[3];
+	float angles[3];
+	if (!GetGoalLineFromArea(area == GK_AREA_CT ? TEAM_CT : TEAM_T, point, angles))
+	{
+		return;
+	}
+
+	int widthAxis = SetGoalMouth(area, point);
+	// The default area is about twice as wide as the goal.
+	gGoalMouthHalfWidth[area] = (gGkAreaMax[area][widthAxis] - gGkAreaMin[area][widthAxis]) / 4.0;
+	gGoalMouthTop[area] = gGkAreaMax[area][2];
+}
+
+// Sets where a goal is and returns the axis across its mouth.
+int SetGoalMouth(int area, const float center[3])
+{
+	float toPitchX = FloatAbs(gBallStartPosition[0] - center[0]);
+	float toPitchY = FloatAbs(gBallStartPosition[1] - center[1]);
+	int depthAxis = toPitchX >= toPitchY ? 0 : 1;
+	gGoalMouthAxis[area] = depthAxis;
+	gGoalMouthLine[area] = center[depthAxis];
+	gGoalMouthCenter[area] = center[1 - depthAxis];
+	gGoalMouthValid[area] = true;
+	return 1 - depthAxis;
+}
+
+// Follows the ball between touches. The knife hit is too late to see a shot: by
+// then the goalkeeper's body may have stopped the ball.
+void SavesOnGameFrame()
+{
+	if (gBallEnt == -1 || !IsSoccerAvailable() || !gCvarSaves.BoolValue || gPenaltyActive || gShootoutActive
+		|| !IsValidClient(gLastToucher))
+	{
+		gShotBallRef = INVALID_ENT_REFERENCE;
+		return;
+	}
+
+	int ball = EntRefToEntIndex(gBallRef);
+	if (ball == INVALID_ENT_REFERENCE)
+	{
+		return;
+	}
+
+	float now = GetGameTime();
+	float origin[3];
+	GetEntPropVector(ball, Prop_Send, "m_vecOrigin", origin);
+	float elapsed = now - gShotBallTime;
+	if (gShotBallRef == gBallRef && elapsed > 0.0)
+	{
+		float velocity[3];
+		SubtractVectors(origin, gShotBallOrigin, velocity);
+		ScaleVector(velocity, 1.0 / elapsed);
+		int area = GetTeamGkArea(GetOppositeTeam(GetClientTeam(gLastToucher)));
+		if (area != -1 && IsShotOnGoal(area, origin, velocity))
+		{
+			gShotSeenTime = now;
+		}
+	}
+	gShotBallRef = gBallRef;
+	gShotBallOrigin = origin;
+	gShotBallTime = now;
+}
+
+bool IsShotOnGoal(int area, const float origin[3], const float velocity[3])
+{
+	float speed = GetVectorLength(velocity);
+	if (!gGoalMouthValid[area] || speed < gCvarSaveMinSpeed.FloatValue || speed > SHOT_MAX_SPEED)
+	{
+		return false;
+	}
+
+	int depthAxis = gGoalMouthAxis[area];
+	int widthAxis = 1 - depthAxis;
+	float distance = gGoalMouthLine[area] - origin[depthAxis];
+	if (velocity[depthAxis] == 0.0)
+	{
+		return false;
+	}
+	float time = distance / velocity[depthAxis];
+	if (time <= 0.0 || time > SHOT_LOOKAHEAD)
+	{
+		return false;
+	}
+
+	float across = origin[widthAxis] + velocity[widthAxis] * time;
+	if (FloatAbs(across - gGoalMouthCenter[area]) > gGoalMouthHalfWidth[area] + SHOT_MARGIN)
+	{
+		return false;
+	}
+	float height = origin[2] + velocity[2] * time - 300.0 * time * time;
+	return height <= gGoalMouthTop[area] + SHOT_MARGIN;
 }
 
 int GetTeamGkArea(int team)
@@ -114,9 +286,13 @@ bool IsPointInGkArea(int area, const float point[3])
 	return true;
 }
 
-// Called for every counted touch, before the toucher history moves on.
-void SavesOnBallTouch(int client, int ball, int previousToucher)
+// Called for every counted touch, before the toucher history moves on. Returns
+// true when the touch is a save.
+bool SavesOnBallTouch(int client, int ball, int previousToucher)
 {
+	bool shot = gShotSeenTime > 0.0 && GetGameTime() - gShotSeenTime <= SHOT_MEMORY;
+	ClearShot();
+
 	// Anyone else touching the ball makes the last save final.
 	if (gLastSaver != 0 && client != gLastSaver)
 	{
@@ -125,29 +301,32 @@ void SavesOnBallTouch(int client, int ball, int previousToucher)
 
 	if (!gCvarSaves.BoolValue || gPenaltyActive || gShootoutActive || !IsValidClient(previousToucher))
 	{
-		return;
+		return false;
 	}
 
 	int team = GetClientTeam(client);
 	int previousTeam = GetClientTeam(previousToucher);
-	if (team < TEAM_T || previousTeam < TEAM_T || team == previousTeam || !IsValidEntity(ball))
+	if (team < TEAM_T || previousTeam < TEAM_T || team == previousTeam || !shot || !IsValidEntity(ball))
 	{
-		return;
+		return false;
 	}
 
 	float origin[3];
 	GetEntPropVector(ball, Prop_Send, "m_vecOrigin", origin);
 	if (!IsPointInGkArea(GetTeamGkArea(team), origin))
 	{
-		return;
+		return false;
 	}
 
 	gLastSaver = client;
 	gLastSaveTeam = team;
 	gLastSaveShooter = previousToucher;
+	gLastSaveScope = GetRankScope();
+	gLastSaveAsKeeper = IsRankKeeper(client);
 	AddPlayerPoints(client, gCvarRankingPointsSave.IntValue);
 	RankingAddStat(client, RANK_STAT_SAVES, 1);
 	PrintToChatAll("%t", "Save_Announce", client);
+	return true;
 }
 
 // Called for every goal. When the ball went in straight off a save, the save is
@@ -164,8 +343,11 @@ int SavesOnGoal(int scoringTeam)
 		return 0;
 	}
 
-	AddPlayerPoints(saver, -gCvarRankingPointsSave.IntValue);
-	RankingAddStat(saver, RANK_STAT_SAVES, -1);
+	int points = gCvarRankingPointsSave.IntValue;
+	gPlayerPoints[saver] -= points;
+	UpdateClientScoreboard(saver);
+	RankingAddPointsIn(saver, gLastSaveScope, -points, gLastSaveAsKeeper);
+	RankingAddStatIn(saver, gLastSaveScope, RANK_STAT_SAVES, -1);
 
 	if (IsValidClient(shooter) && GetClientTeam(shooter) == scoringTeam)
 	{
@@ -327,6 +509,11 @@ public int MenuHandlerGkArea(Menu menu, MenuAction action, int client, int item)
 	{
 		int area = StrEqual(info, "ct") ? GK_AREA_CT : GK_AREA_T;
 		BuildGkAreaFromPosition(client, area);
+		gGoalMouthValid[area] = false;
+		if (gBallStartPositionValid)
+		{
+			SavesCacheGoals();
+		}
 
 		char teamName[16];
 		GetTeamNameServer(area == GK_AREA_CT ? TEAM_CT : TEAM_T, teamName, sizeof(teamName));

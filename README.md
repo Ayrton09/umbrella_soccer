@@ -87,8 +87,8 @@ Do not serve the FastDL zip itself; it only makes uploading easier.
 | `!soccer` | Open the menu (the admin menu for admins). |
 | `!gk` | Toggle the goalkeeper position. |
 | `!position` | Show your current position. |
-| `!rank` | Show your match and public ranking. |
-| `!top` | Show the top 10. |
+| `!rank` | Show your place as player and goalkeeper, in matches and in public play. |
+| `!top` | Show the tops: best players, best goalkeepers, scorers, assists, saves and more. |
 | `!pick` / `!draft` | Pick a player when you are a draft captain. |
 | `!kickers` | Captains: line up the penalty shootout kickers (reopens the menu). |
 
@@ -143,14 +143,15 @@ All settings live in `cfg/sourcemod/umbrella_soccer.cfg`. The most useful ones:
 
 | Cvar | Default | Description |
 | --- | ---: | --- |
-| `sm_soccer_penalty_shot_time` | `12` | Seconds to take a penalty. |
-| `sm_soccer_penalty_warning_time` | `5` | Seconds left when the whistle blows to hurry the kicker. `0` = off. |
+| `sm_soccer_penalty_whistle_delay` | `5` | Seconds the kicker is held still before the whistle. `0` = whistle at once. |
+| `sm_soccer_penalty_shot_time` | `10` | Seconds to take a penalty, from the whistle. |
+| `sm_soccer_penalty_warning_time` | `5` | Seconds left when a message hurries the kicker. `0` = off. |
 | `sm_soccer_penalty_result_time` | `3` | Seconds after the kick for the ball to go in. |
 | `sm_soccer_penalty_fake_distance` | `128` | A knife swing by the kicker this close to the ball that misses it is a failed fake, a miss. `0` = off. |
 | `sm_soccer_shootout_kickers` | `5` | Kickers per team when the shootout starts by itself or no number is given. |
 | `sm_soccer_shootout_after_overtime` | `1` | Start a shootout by itself when overtime ends tied. |
 | `sm_soccer_shootout_order_time` | `120` | Seconds to line up the kickers before the rest is filled in automatically. `0` = wait. |
-| `sm_soccer_penalty_whistle` | `umbrella_soccer/whistle_short.wav` | Whistle when the kicker is running out of time. Empty = off. |
+| `sm_soccer_penalty_whistle` | `umbrella_soccer/whistle_short.wav` | Whistle that lets the kicker go. Empty = off. |
 | `sm_soccer_shootout_end_whistle` | `umbrella_soccer/whistle_long.wav` | Whistle when the shootout ends. Empty = off. |
 
 **Training**
@@ -179,11 +180,22 @@ All settings live in `cfg/sourcemod/umbrella_soccer.cfg`. The most useful ones:
 | `sm_soccer_ranking_database` | `umbrella_soccer` | SQLite file name, or the `databases.cfg` section for MySQL. |
 | `sm_soccer_ranking_public` | `1` | Also rank play outside matches, separately. |
 | `sm_soccer_saves` | `1` | Count saves inside the goalkeeper areas. |
+| `sm_soccer_save_min_speed` | `350` | Speed a shot on goal needs for stopping it to be a save. |
 | `sm_soccer_gk_area_width` | `640` | Width of a goalkeeper area marked from the menu. |
 | `sm_soccer_gk_area_depth` | `224` | Depth of a goalkeeper area marked from the menu. |
 | `soccer_mod_ranking_points_*` | | Points for goals, assists, saves, passes and more. |
 
 ## Ranking
+
+Points earned in goal are ranked apart from points earned playing, by the position each player has (`!gk`) when earning them. `!top` has a top 10 for each of these, in matches and in public play:
+
+- Best players and best goalkeepers, by points.
+- Top scorers, assists and saves, whatever the position. In matches, scorers and assists also show the average per match.
+- In matches only: clean sheets, man of the match and matches won. A clean sheet goes to whoever kept goal for at least half of a match their team ended without conceding.
+
+Pick someone in a top to see all their stats. If you are not in the top 10, your own place is shown too.
+
+A database from an older version is updated by itself and keeps everything. Its points count as player points, since they were not recorded by position.
 
 The ranking works out of the box with a local SQLite file, `addons/sourcemod/data/sqlite/umbrella_soccer.sq3`.
 
@@ -209,7 +221,7 @@ sm_soccer_ranking_database "umbrella_soccer"
 
 ## Goalkeeper areas
 
-A save is counted, and announced, the moment a player, goalkeeper or defender, touches the ball inside their own goalkeeper area right after an opponent touched it. If the ball still goes in before anyone else touches it, the save is quietly taken back and the goal goes to the shooter instead of an own goal.
+A save is counted, and announced, the moment a player, goalkeeper or defender, touches the ball inside their own goalkeeper area on an opponent's shot: a ball going into the goal at `sm_soccer_save_min_speed` (350) units per second or more. A save is worth its own points only (5), without the interception and hit points on top; any other ball won in the area counts as a normal interception. If the ball still goes in before anyone else touches it, the save is quietly taken back and the goal goes to the shooter instead of an own goal.
 
 The areas also tell the plugin which end each team defends, so a penalty is always taken towards the goal the shooting team attacks.
 
@@ -225,10 +237,10 @@ Mark an area again to replace it, and use **Show areas** to see both. Their size
 
 A shootout starts by itself when overtime ends tied, or from `!soccer` > Match > Penalties, where you also choose how many kickers each team has.
 
-1. Each team's captain gets a menu to pick its kickers in order (`!kickers` opens it again). A team without a captain is lined up by an admin, and the penalty menu can fill in any order still open. Nothing is kicked until both orders are set, or until `sm_soccer_shootout_order_time` (2 minutes) runs out and the rest is filled in automatically.
+1. Each team's captain gets a menu to pick its kickers in order (`!kickers` opens it again). Picking a chosen kicker takes them off the order again, and a full order still has to be confirmed. A team without a captain is lined up by an admin, and the penalty menu can fill in any order still open. Nothing is kicked until both orders are set, or until `sm_soccer_shootout_order_time` (2 minutes) runs out and the rest is filled in automatically.
 2. The order is shown in chat, a coin toss picks who kicks first, and the kicks start 5 seconds later.
-3. Everyone else waits frozen at the waiting spot, spread apart. The kicker starts just outside the penalty area and the defending goalkeeper on the goal line. The kicker has 12 seconds, and the whistle blows with 5 left. A knife swing near the ball that does not touch it is a failed fake and counts as a miss. If the goalkeeper touches the kicked ball it is a save, a miss right away. After the kick the kicker stays still, so there are no rebounds.
-4. The HUD shows each team's kicks: `O` goal, `X` miss, `-` still to come. After the set kicks it goes to sudden death, and the winner is announced with the final whistle.
+3. Everyone else waits at the waiting spot and can move around it, between two walls across the pitch that keep them away from the kicks. The walls stop players only, not the ball, and a line marks each one. Where they do not fit (a short pitch, or a waiting spot marked too close to a goal) the players wait frozen. The kicker starts just outside the penalty area and the defending goalkeeper on the goal line. The kicker is held still for 5 seconds until the whistle, then has 10 seconds to kick, with an on-screen reminder when 5 are left. A knife swing near the ball that does not touch it is a failed fake and counts as a miss. If the goalkeeper touches the kicked ball it is a save, a miss right away. After the kick the kicker stays still, so there are no rebounds.
+4. The HUD shows each team's kicks: `O` goal, `X` miss, `-` still to come. After the set kicks it goes to sudden death, and the winner is announced with the final whistle. The board stays up until the round ends by itself, and for at least 15 seconds, so there is time for a screenshot. The final score of a match stays up the same way.
 
 Goals do not kill anyone during penalties: the plugin sees the ball go in and calls it. On maps whose goals are not made with a ball trigger, the goal works as usual instead.
 

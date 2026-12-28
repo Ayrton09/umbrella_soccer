@@ -6,7 +6,7 @@
 #include <sdkhooks>
 #include <cstrike>
 
-#define PLUGIN_VERSION "1.2.1"
+#define PLUGIN_VERSION "1.3.0"
 
 #if !defined IN_SPEED
 #define IN_SPEED (1 << 17)
@@ -23,6 +23,8 @@
 // Closest the shooter is placed when something stands in the way.
 #define PENALTY_SHOOTER_MIN_DISTANCE 96.0
 #define PENALTY_ROUND_START_DELAY 1.0
+// The final result stays up until the round ends, and at least this long.
+#define FINAL_RESULT_MIN_TIME 15.0
 #define OVERTIME_PERIODS 2
 #define CHAT_INPUT_TIMEOUT 30.0
 #define TRAINING_BALL_CLIP_NAME "ball"
@@ -179,6 +181,8 @@ bool gSprinting[MAXPLAYERS + 1];
 int gLastArmorValue[MAXPLAYERS + 1];
 float gNextGoalkeeperToggle[MAXPLAYERS + 1];
 SoccerPosition gPosition[MAXPLAYERS + 1];
+// Players put in goal only for a penalty; they go back to playing afterwards.
+bool gPenaltyStandIn[MAXPLAYERS + 1];
 StringMap gRedCards;
 char gRedCardsPath[PLATFORM_MAX_PATH];
 
@@ -192,6 +196,8 @@ int gDraftCurrentGroup;
 int gDraftPickCount;
 bool gDraftPicked[MAXPLAYERS + 1];
 int gDraftTeam[MAXPLAYERS + 1];
+// Teams of drafted players who disconnected, by SteamID, until the match ends.
+StringMap gDraftSeats;
 int gDraftGroup[MAXPLAYERS + 1];
 int gDraftSetupInput[MAXPLAYERS + 1];
 int gDraftSetupCaptainCount[MAXPLAYERS + 1];
@@ -219,6 +225,11 @@ int gShootoutTakenCT;
 int gShootoutTakenT;
 int gShootoutNextTeam;
 bool gShootoutWaitingRoundStart;
+// A finished match's score, kept on the HUD and the scoreboard until the next
+// round, and the earliest time it (or a shootout's board) may be cleared.
+bool gFinalScoreShown;
+float gFinalResultUntil;
+Handle gFinalResultTimer;
 
 int gTrainingBallRefs[MAXPLAYERS + 1];
 bool gTrainingGoalsDisabled;
@@ -277,7 +288,7 @@ public void OnPluginStart()
 	gCvarMatchOvertime = CreateConVar("soccer_mod_match_overtime", "1", "Play overtime when a match is tied after regulation.", FCVAR_NOTIFY, true, 0.0, true, 1.0);
 	gCvarMatchOvertimePercent = CreateConVar("soccer_mod_match_overtime_percent", "25.0", "Overtime length as a percentage of total match time, rounded up to full minutes and played in two halves. Example: 2 periods of 3 minutes = 6 minutes; 25% = 1:30, rounded up to 2 minutes of overtime.", FCVAR_NOTIFY, true, 1.0, true, 100.0);
 	gCvarMatchGoldenGoal = CreateConVar("soccer_mod_match_golden_goal", "0", "1 = the first goal during overtime wins; if overtime ends tied, the match remains tied. 0 = overtime is played in full.", FCVAR_NOTIFY, true, 0.0, true, 1.0);
-	gCvarPenaltyShotTime = CreateConVar("sm_soccer_penalty_shot_time", "12", "Seconds the shooter has to take a penalty before it counts as a miss.", FCVAR_NOTIFY, true, 3.0, true, 60.0);
+	gCvarPenaltyShotTime = CreateConVar("sm_soccer_penalty_shot_time", "10", "Seconds the shooter has to take a penalty, from the whistle, before it counts as a miss.", FCVAR_NOTIFY, true, 3.0, true, 60.0);
 	gCvarPenaltyShotDelay = CreateConVar("sm_soccer_penalty_shot_delay", "4.0", "Delay in seconds before restarting to the next penalty shot.", FCVAR_NOTIFY, true, 0.2, true, 10.0);
 	gCvarPenaltyTurnSound = CreateConVar("sm_soccer_penalty_turn_sound", "buttons/blip1.wav", "Sound played to the shooter when it is their penalty turn. Empty disables.", FCVAR_NONE);
 	gCvarTrainingBallModel = CreateConVar("sm_soccer_training_ball_model", "models/ayrton09/fifa_trionda_2026/trionda_2026.mdl", "Model used for spawned training balls. Shipped: models/ayrton09/fifa_trionda_2026/trionda_2026.mdl (Trionda) and models/ayrton09/argentum_ball/argentum_ball.mdl (Argentum). Empty disables training ball spawning.", FCVAR_NONE);
@@ -298,6 +309,7 @@ public void OnPluginStart()
 	ShootoutOnPluginStart();
 	TrainingOnPluginStart();
 	LoadRedCards();
+	gDraftSeats = new StringMap();
 
 	RegConsoleCmd("sm_soccer", CmdSoccerMenu, "Open the Umbrella Soccer menu.");
 	RegConsoleCmd("sm_gk", CmdToggleGoalkeeper, "Toggle goalkeeper position.");
@@ -422,6 +434,8 @@ void SetServerCvarFrom(const char[] name, ConVar source)
 
 public void OnMapEnd()
 {
+	gPenaltyHeldShooter = 0;
+	RemoveShootoutWalls();
 	KillMatchTimers();
 	KillStoppageTrigger();
 	StopTrainingCannon();
@@ -478,6 +492,7 @@ public void OnPluginEnd()
 	KillMatchTimers();
 	KillStoppageTrigger();
 	StopTrainingCannon();
+	RemoveShootoutWalls();
 	KillTimerSafe(gHudTimer);
 	RankingFlushAll();
 	gKickoffFrozen = false;
@@ -498,6 +513,7 @@ public void OnClientPutInServer(int client)
 {
 	ResetClientState(client);
 	ApplyStoredRedCard(client);
+	RestoreDraftSeat(client);
 	HookPlayerDamage(client);
 	RankingOnClientPutInServer(client);
 }
@@ -505,10 +521,12 @@ public void OnClientPutInServer(int client)
 public void OnClientAuthorized(int client, const char[] auth)
 {
 	ApplyStoredRedCardAuth(client, auth);
+	RestoreDraftSeat(client);
 }
 
 public void OnClientDisconnect(int client)
 {
+	RememberDraftSeat(client);
 	ShootoutOnClientDisconnect(client);
 	if (gPenaltyActive)
 	{
@@ -664,6 +682,11 @@ public void OutputGoalTriggerStartTouch(const char[] output, int caller, int act
 	}
 }
 
+public void OnGameFrame()
+{
+	SavesOnGameFrame();
+}
+
 public Action OnPlayerRunCmd(int client, int &buttons, int &impulse, float vel[3], float angles[3], int &weapon, int &subtype, int &cmdnum, int &tickcount, int &seed, int mouse[2])
 {
 	if (!IsClientInGame(client) || !IsPlayerAlive(client))
@@ -741,6 +764,7 @@ public Action EventRoundStart(Event event, const char[] name, bool dontBroadcast
 			gShootoutTimer = CreateTimer(PENALTY_ROUND_START_DELAY, TimerNextShootoutPenalty, _, TIMER_FLAG_NO_MAPCHANGE);
 		}
 	}
+	FinalResultOnRoundStart();
 	UpdateGameTeamScores();
 	if (gKickoffQueued && gMatchLive)
 	{
@@ -1330,13 +1354,14 @@ public Action TimerRespawnPlayer(Handle timer, any userid)
 
 public Action TimerHud(Handle timer)
 {
+	RankingOnSecond();
 	if (!gCvarShowHud.BoolValue || !IsSoccerAvailable())
 	{
 		return Plugin_Continue;
 	}
 
 	bool board = IsShootoutBoardVisible();
-	if (!board && !gMatchLive)
+	if (!board && !gMatchLive && !gFinalScoreShown)
 	{
 		return Plugin_Continue;
 	}
@@ -1350,6 +1375,10 @@ public Action TimerHud(Handle timer)
 			if (board)
 			{
 				FormatShootoutBoard(client, hudLine, sizeof(hudLine));
+			}
+			else if (gFinalScoreShown)
+			{
+				Format(hudLine, sizeof(hudLine), "%T", "Final_Result", client, gScoreCT, gScoreT);
 			}
 			else
 			{
@@ -3133,6 +3162,7 @@ bool StartMatch()
 		return false;
 	}
 
+	gFinalScoreShown = false;
 	StopTrainingCannon();
 	// The match restarts the round, which brings the goal triggers back.
 	gTrainingGoalsDisabled = false;
@@ -3162,6 +3192,7 @@ bool StartMatch()
 	gLastToucher = 0;
 	gPreviousToucher = 0;
 	ResetMatchPlayerState();
+	RankingOnMatchStarted();
 	UpdateGameTeamScores();
 	StartDefaultCaptainDraft();
 	DiscoverSoccerEntities();
@@ -3242,21 +3273,65 @@ void FinishMatch()
 
 	PrintToChatAll("%t", "Final_Result", gScoreCT, gScoreT);
 	int mvp = PrintMatchMVP();
-	RankingOnMatchFinished(mvp);
+	RankingOnMatchFinished(mvp, gScoreCT, gScoreT);
 	StopMatch(false);
-	ResetFinishedMatchScoreAndRound();
-}
-
-void ResetFinishedMatchScoreAndRound()
-{
-	gScoreCT = 0;
-	gScoreT = 0;
 	gCurrentPeriod = 0;
 	gMaxPeriods = 0;
 	ClearLastTouchers();
+	// The score stays up, and the round goes on, until the round ends by itself.
+	gFinalScoreShown = true;
+	gFinalResultUntil = GetGameTime() + FINAL_RESULT_MIN_TIME;
+}
+
+// The result of a match or a shootout that just ended is still up.
+bool IsFinalResultShown()
+{
+	return gFinalScoreShown || gShootoutBoardHeld;
+}
+
+// The round after a match or a shootout clears the result. When it comes too
+// soon, as after a goal that ends the match, the result stays a little longer.
+void FinalResultOnRoundStart()
+{
+	if (!IsFinalResultShown() || gShootoutActive)
+	{
+		return;
+	}
+
+	float left = gFinalResultUntil - GetGameTime();
+	if (left <= 0.0)
+	{
+		ClearFinalResult();
+		return;
+	}
+	KillTimerSafe(gFinalResultTimer);
+	gFinalResultTimer = CreateTimer(left, TimerClearFinalResult, _, TIMER_FLAG_NO_MAPCHANGE);
+}
+
+public Action TimerClearFinalResult(Handle timer)
+{
+	gFinalResultTimer = null;
+	if (!gShootoutActive)
+	{
+		ClearFinalResult();
+	}
+	return Plugin_Stop;
+}
+
+void ClearFinalResult()
+{
+	gShootoutBoardHeld = false;
+	if (!gFinalScoreShown)
+	{
+		return;
+	}
+
+	gFinalScoreShown = false;
+	gScoreCT = 0;
+	gScoreT = 0;
+	ClearLastTouchers();
 	ResetMatchTabScores();
 	UpdateGameTeamScores();
-	ServerCommand("mp_restartgame 1");
 }
 
 void ResetMatchTabScores()
@@ -3307,6 +3382,7 @@ int PrintMatchMVP()
 void ResetMatch()
 {
 	gMatchLive = false;
+	gFinalScoreShown = false;
 	gPaused = false;
 	gUnpausing = false;
 	gUnpauseSecondsLeft = 0;
@@ -3557,7 +3633,8 @@ void RegisterBallTouch(int client, int ball)
 
 	gClientLastTouch[client] = now;
 	int previousToucher = gLastToucher;
-	SavesOnBallTouch(client, ball, previousToucher);
+	// A save is worth its own points only, not the hit and interception on top.
+	bool saved = SavesOnBallTouch(client, ball, previousToucher);
 	if (client != previousToucher)
 	{
 		if (IsValidClient(previousToucher))
@@ -3568,14 +3645,14 @@ void RegisterBallTouch(int client, int ball)
 			}
 			else
 			{
-				AddPlayerInterceptionScore(client);
+				AddPlayerInterceptionScore(client, !saved);
 				AddPlayerBallLossScore(previousToucher);
 			}
 		}
 		gPreviousToucher = previousToucher;
 	}
 	gLastToucher = client;
-	AddPlayerHitPoint(client);
+	AddPlayerHitPoint(client, !saved);
 }
 
 bool CanRegisterMatchBallTouch()
@@ -3611,10 +3688,13 @@ void ClearLastTouchers()
 	gPreviousToucher = 0;
 }
 
-void AddPlayerHitPoint(int client)
+void AddPlayerHitPoint(int client, bool points = true)
 {
 	RankingAddStat(client, RANK_STAT_HITS, 1);
-	AddPlayerPoints(client, gCvarRankingPointsHit.IntValue);
+	if (points)
+	{
+		AddPlayerPoints(client, gCvarRankingPointsHit.IntValue);
+	}
 }
 
 void AddPlayerGoalScore(int client)
@@ -3627,7 +3707,7 @@ void AddPlayerGoalScore(int client)
 	gPlayerGoals[client]++;
 	gPlayerPoints[client] += gCvarRankingPointsGoal.IntValue;
 	RankingAddStat(client, RANK_STAT_GOALS, 1);
-	RankingAddStat(client, RANK_STAT_POINTS, gCvarRankingPointsGoal.IntValue);
+	RankingAddPoints(client, gCvarRankingPointsGoal.IntValue);
 	UpdateClientScoreboard(client);
 }
 
@@ -3641,7 +3721,7 @@ void AddPlayerAssistScore(int client)
 	gPlayerAssists[client]++;
 	gPlayerPoints[client] += gCvarRankingPointsAssist.IntValue;
 	RankingAddStat(client, RANK_STAT_ASSISTS, 1);
-	RankingAddStat(client, RANK_STAT_POINTS, gCvarRankingPointsAssist.IntValue);
+	RankingAddPoints(client, gCvarRankingPointsAssist.IntValue);
 	UpdateClientScoreboard(client);
 }
 
@@ -3655,7 +3735,7 @@ void AddPlayerOwnGoalScore(int client)
 	gPlayerOwnGoals[client]++;
 	gPlayerPoints[client] += gCvarRankingPointsOwnGoal.IntValue;
 	RankingAddStat(client, RANK_STAT_OWN_GOALS, 1);
-	RankingAddStat(client, RANK_STAT_POINTS, gCvarRankingPointsOwnGoal.IntValue);
+	RankingAddPoints(client, gCvarRankingPointsOwnGoal.IntValue);
 	UpdateClientScoreboard(client);
 }
 
@@ -3665,10 +3745,13 @@ void AddPlayerPassScore(int client)
 	AddPlayerPoints(client, gCvarRankingPointsPass.IntValue);
 }
 
-void AddPlayerInterceptionScore(int client)
+void AddPlayerInterceptionScore(int client, bool points = true)
 {
 	RankingAddStat(client, RANK_STAT_INTERCEPTIONS, 1);
-	AddPlayerPoints(client, gCvarRankingPointsInterception.IntValue);
+	if (points)
+	{
+		AddPlayerPoints(client, gCvarRankingPointsInterception.IntValue);
+	}
 }
 
 void AddPlayerBallLossScore(int client)
@@ -3685,7 +3768,7 @@ void AddPlayerPoints(int client, int points)
 	}
 
 	gPlayerPoints[client] += points;
-	RankingAddStat(client, RANK_STAT_POINTS, points);
+	RankingAddPoints(client, points);
 	UpdateClientScoreboard(client);
 }
 
@@ -3741,7 +3824,8 @@ void RegisterPenaltyTouch(int client)
 		}
 		return;
 	}
-	if (client != gPenaltyShooter)
+	// Nobody may play the ball before the whistle, the shooter included.
+	if (client != gPenaltyShooter || gPenaltyHeldShooter != 0)
 	{
 		RequestFrame(FrameReplacePenaltyBall);
 		return;
@@ -3995,9 +4079,11 @@ void FinishOvertime()
 		PrintToChatAll("%t", "Overtime_Finished");
 	}
 	FinishMatch();
-	// After the restart that ends the match, so it does not undo the setup.
+	// The shootout goes in a fresh round, with a full round clock, set up once it
+	// has restarted. The match score stays up meanwhile.
 	if (tied && gCvarShootoutAfterOvertime.BoolValue)
 	{
+		ServerCommand("mp_restartgame 1");
 		CreateTimer(SHOOTOUT_AFTER_OVERTIME_DELAY, TimerShootoutAfterOvertime, _, TIMER_FLAG_NO_MAPCHANGE);
 	}
 }
@@ -4366,7 +4452,9 @@ void SendChatMessage(int client, int author, const char[] message)
 
 void ClearMatchRuntimeState()
 {
+	gDraftSeats.Clear();
 	gMatchLive = false;
+	gFinalScoreShown = false;
 	gPaused = false;
 	gUnpausing = false;
 	gUnpauseSecondsLeft = 0;
@@ -4425,7 +4513,7 @@ void KillMatchTimers()
 	KillTimerSafe(gShootoutTimer);
 	KillTimerSafe(gShootoutReminderTimer);
 	KillTimerSafe(gShootoutOrderTimer);
-	KillTimerSafe(gShootoutRestartTimer);
+	KillTimerSafe(gFinalResultTimer);
 	KillPenaltyTimer();
 	gUnpausing = false;
 	gUnpauseSecondsLeft = 0;
@@ -4592,6 +4680,7 @@ void CacheBallStartPosition()
 	{
 		GetEntPropVector(ball, Prop_Send, "m_vecOrigin", gBallStartPosition);
 		gBallStartPositionValid = true;
+		SavesCacheGoals();
 	}
 }
 
@@ -4605,6 +4694,8 @@ void HookSoccerEntity(int entity)
 	if (IsBallEntity(entity))
 	{
 		gHookedEntity[entity] = true;
+		SDKUnhook(entity, SDKHook_OnTakeDamage, HookBallTakeDamage);
+		SDKHook(entity, SDKHook_OnTakeDamage, HookBallTakeDamage);
 		SetBallEntity(entity);
 	}
 }
@@ -4784,7 +4875,7 @@ void ApplyPlayerFreezeState(int client)
 		return;
 	}
 
-	SetEntityMoveType(client, ShouldFreezePlayers() ? MOVETYPE_NONE : MOVETYPE_WALK);
+	SetEntityMoveType(client, ShouldFreezePlayers() || IsPenaltyShooterHeld(client) ? MOVETYPE_NONE : MOVETYPE_WALK);
 }
 
 void HookPlayerDamage(int client)
@@ -4942,6 +5033,7 @@ bool BeginDraftWithCurrentCaptains(int teamSize)
 	gDraftTeamSize = teamSize;
 	gDraftCurrentGroup = 1;
 	gDraftPickCount = 0;
+	gDraftSeats.Clear();
 
 	for (int client = 1; client <= MaxClients; client++)
 	{
@@ -5580,11 +5672,14 @@ bool StartPenalty(int team, int shooter, int goalkeeper, bool fromShootout = fal
 	float shooterPos[3];
 	float shooterAngles[3];
 	GetPenaltyShooterPlacement(shooter, shooterPos, shooterAngles);
-	TeleportEntity(shooter, shooterPos, shooterAngles, NULL_VECTOR);
+	float still[3];
+	TeleportEntity(shooter, shooterPos, shooterAngles, still);
 
 	if (IsValidClient(goalkeeper))
 	{
+		bool standIn = gPosition[goalkeeper] != SoccerPosition_Goalkeeper || gPenaltyStandIn[goalkeeper];
 		SetPosition(goalkeeper, SoccerPosition_Goalkeeper);
+		gPenaltyStandIn[goalkeeper] = standIn;
 	}
 
 	FindBallEntity();
@@ -5594,7 +5689,7 @@ bool StartPenalty(int team, int shooter, int goalkeeper, bool fromShootout = fal
 		PlaceBallAtRest(ball, gPenaltyKickSpot);
 	}
 
-	StartPenaltyKickClock();
+	HoldPenaltyShooter(shooter);
 	char teamName[16];
 	GetTeamNameServer(team, teamName, sizeof(teamName));
 	if (IsValidClient(gPenaltyGoalkeeper))
@@ -5756,6 +5851,10 @@ void ResolvePenalty(bool scored)
 	gPenaltyWaitingForKick = false;
 	gPenaltyShooter = 0;
 	gPenaltyGoalkeeper = 0;
+	if (!gShootoutActive)
+	{
+		RestorePenaltyStandIns();
+	}
 	if (gShootoutActive)
 	{
 		KillTimerSafe(gShootoutTimer);
@@ -5808,6 +5907,8 @@ int GetRemainingShootoutShots(int taken, int takenByOpponent)
 void KillPenaltyTimer()
 {
 	KillTimerSafe(gPenaltyWarningTimer);
+	KillTimerSafe(gPenaltyWhistleTimer);
+	ReleasePenaltyShooter();
 	if (gPenaltyTimer != null)
 	{
 		KillTimer(gPenaltyTimer);
@@ -5914,8 +6015,33 @@ int GetAutoAssignTeam(int ignoreClient)
 	return countT < countCT ? TEAM_T : TEAM_CT;
 }
 
+// A drafted player who drops out can come back to the same team.
+void RememberDraftSeat(int client)
+{
+	char auth[MAX_AUTH_ID_LENGTH];
+	if (gDraftTeam[client] >= TEAM_T
+		&& GetClientAuthId(client, AuthId_Steam2, auth, sizeof(auth), true)
+		&& IsPersonalAuth(auth))
+	{
+		gDraftSeats.SetValue(auth, gDraftTeam[client]);
+	}
+}
+
+void RestoreDraftSeat(int client)
+{
+	char auth[MAX_AUTH_ID_LENGTH];
+	int team;
+	if (IsValidClient(client)
+		&& GetClientAuthId(client, AuthId_Steam2, auth, sizeof(auth), true)
+		&& gDraftSeats.GetValue(auth, team))
+	{
+		gDraftTeam[client] = team;
+	}
+}
+
 void ClearDraftTeams()
 {
+	gDraftSeats.Clear();
 	for (int client = 1; client <= MaxClients; client++)
 	{
 		gDraftTeam[client] = 0;
@@ -6172,7 +6298,20 @@ public bool TraceFilterNoPlayers(int entity, int contentsMask, any data)
 void SetPosition(int client, SoccerPosition position)
 {
 	gPosition[client] = position;
+	gPenaltyStandIn[client] = false;
 	ApplySoccerModel(client);
+}
+
+void RestorePenaltyStandIns()
+{
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (gPenaltyStandIn[client] && IsValidClient(client))
+		{
+			SetPosition(client, SoccerPosition_Player);
+		}
+		gPenaltyStandIn[client] = false;
+	}
 }
 
 SoccerPosition ParsePosition(const char[] value)
@@ -6579,6 +6718,7 @@ void ResetClientState(int client)
 	gSprinting[client] = false;
 	gNextGoalkeeperToggle[client] = 0.0;
 	gPosition[client] = SoccerPosition_Player;
+	gPenaltyStandIn[client] = false;
 	gDraftPicked[client] = false;
 	gDraftTeam[client] = 0;
 	gDraftGroup[client] = 0;
