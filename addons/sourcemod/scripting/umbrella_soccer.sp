@@ -6,7 +6,7 @@
 #include <sdkhooks>
 #include <cstrike>
 
-#define PLUGIN_VERSION "1.3.0"
+#define PLUGIN_VERSION "1.4.0"
 
 #if !defined IN_SPEED
 #define IN_SPEED (1 << 17)
@@ -5519,6 +5519,17 @@ void AssignRandomDraftGroupsToTeams()
 		if (team >= TEAM_T && !IsPlayerAlive(client))
 		{
 			CS_RespawnPlayer(client);
+		}
+	}
+
+	// Whoever nobody picked goes to spectator. They are moved last, with both
+	// teams already on the pitch, so no side is left empty and ends the round.
+	// Bots are left alone: the bot quota would only add them back.
+	for (int client = 1; client <= MaxClients; client++)
+	{
+		if (IsValidClient(client) && !IsFakeClient(client) && gDraftGroup[client] <= 0 && GetClientTeam(client) >= TEAM_T)
+		{
+			ChangeClientTeam(client, 1);
 		}
 	}
 }

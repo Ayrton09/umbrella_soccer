@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.4.0
+
+### Draft
+- When the draft ends, the players nobody picked go to spectator. Before, they stayed on T or CT, mixed with the drafted teams.
+
+### Maps
+- `ka_soccer_maradona_v2` and `ka_soccer_world_cup_2026_v2` replace `ka_soccer_maradona_v1` and `ka_soccer_world_cup_2026` in the packages. Pitch, goals and boundaries keep the same measures, and the light is the same.
+- Both carry the corrected ball, have a working radar, and their centre circle and penalty arcs are round instead of made of straight pieces.
+- Maradona: a photo of Diego on the stadium screen.
+- World Cup 2026: the two tournament posters on the stadium walls are gone, the wall sign reads "Umbrella Soccer" in larger letters, the pitch lines lost their dark edge, and the strip of dirt around the pitch is now artificial turf.
+- Goalkeeper areas, penalty spots and waiting spots are saved by map name, so the new maps need theirs: mark them again, or copy the old map's section under the new name in `umbrella_soccer_gk_areas.cfg` and `umbrella_soccer_penalty_spots.cfg`.
+
+### Balls
+- The Trionda and the Argentum have a new collision shape and sink under the pitch far less often when kicked: 3 times in 4,868 kicks for the Trionda in the same test where the old one did 25 times in 4,627. They look the same. This covers the training balls and both maps; any other map uses the ball it was built with.
+
+Compiled with SourcePawn 1.12.0.7265, no warnings.
+Plugin SHA256: `94B109F86CBE2761F799EC96F4748AD258615F226D394DA90434C7D358FCC655`
+
 ## 1.3.0
 
 ### Draft

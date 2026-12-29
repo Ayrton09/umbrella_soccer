@@ -27,7 +27,7 @@
 | 🏆 **Ranking** | Persistent stats in SQLite or MySQL, with separate match and public rankings, `!rank` and `!top`. |
 | 🎯 **Penalties** | Shootouts that start by themselves after a tied overtime: captains line up their kickers, a TV-style board on the HUD, a referee whistle, failed fakes counted as misses, and goals called by the plugin without killing anyone. Single penalties too. |
 | 🟨 **Referee** | Yellow and red cards, score adjustments. Red cards last across maps until a referee removes them. |
-| 👥 **Captains** | Snake draft with 2 to 4 captains and pick menus. Optional limit of players per team. |
+| 👥 **Captains** | Snake draft with 2 to 4 captains and pick menus; players nobody picks go to spectator. Optional limit of players per team. |
 | 🏃 **Sprint** | Stamina sprint on the walk key, shown as armor. |
 | 🛠️ **Training** | A training ball per admin, a training cannon (power, fire rate, randomness) and goals that can be disabled. |
 | 🌍 **Languages** | English, Spanish, Portuguese, French, German, Russian, Simplified Chinese, Italian and Japanese. Each player sees the plugin in their game language. |
@@ -60,8 +60,8 @@ cfg/sourcemod/umbrella_soccer.cfg
 sound/umbrella_soccer/...
 models/...
 materials/...
-maps/ka_soccer_world_cup_2026.bsp
-maps/ka_soccer_maradona_v1.bsp
+maps/ka_soccer_world_cup_2026_v2.bsp
+maps/ka_soccer_maradona_v2.bsp
 ```
 
 **FastDL**
@@ -70,8 +70,8 @@ maps/ka_soccer_maradona_v1.bsp
 2. Check that the web host serves the folders directly:
 
 ```text
-maps/ka_soccer_world_cup_2026.bsp.bz2
-maps/ka_soccer_maradona_v1.bsp.bz2
+maps/ka_soccer_world_cup_2026_v2.bsp.bz2
+maps/ka_soccer_maradona_v2.bsp.bz2
 materials/...
 models/...
 ```
@@ -255,8 +255,8 @@ Before a shootout, mark from the penalties menu, once per map:
 
 | Asset | Path |
 | --- | --- |
-| Official map | `maps/ka_soccer_world_cup_2026.bsp` |
-| Estadio Diego Armando Maradona map | `maps/ka_soccer_maradona_v1.bsp` |
+| Official map | `maps/ka_soccer_world_cup_2026_v2.bsp` |
+| Estadio Diego Armando Maradona map | `maps/ka_soccer_maradona_v2.bsp` |
 | Trionda ball | `models/ayrton09/fifa_trionda_2026/trionda_2026.mdl` |
 | Argentum ball | `models/ayrton09/argentum_ball/argentum_ball.mdl` |
 | Home kit | `models/player/soccer2026/home/ct_urban.mdl` |
